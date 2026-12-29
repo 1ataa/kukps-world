@@ -1005,9 +1005,9 @@ function PlayerCharacter() {
     const typing = Boolean(activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'))
     if (typing || document.hidden || !document.hasFocus()) {
       keysRef.current = {}
-      if (document.hidden || !document.hasFocus()) {
-        setVirtualMoveInput(0, 0)
-      }
+    }
+    if (document.hidden) {
+      setVirtualMoveInput(0, 0)
     }
 
     const keys = keysRef.current
