@@ -1,0 +1,6 @@
+# Rules for kukps-world
+- Ignore node_modules, dist, .git, package-lock.json.
+- Never rewrite an entire file if only a small part changes; edit only the target lines/functions.
+- Keep components modular inside `src/components/` instead of bloating `src/App.tsx`.
+- For 3D performance: avoid setState inside useFrame, use low-poly geometries, keep dpr={[1, 1.5]}.
+- Answer briefly. No long explanations unless asked.
