@@ -3,228 +3,132 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import type * as THREE from 'three'
 import {
+  activeRide,
   localPlayerState,
+  setActiveRide,
   setLocalEmote,
   setPendingSeatTarget,
 } from '../hooks/usePlayerSync'
 
-interface SeatItem {
+interface PromptTarget {
   id: string
   x: number
   y: number
   z: number
   rotY: number
   label: string
+  ride?: { kind: 'carousel' | 'swing'; index: number }
 }
 
-const ATTRACTIONS_SEATS: SeatItem[] = [
-  // Picnic mats (เสื่อปิกนิก) on the open lawn in front of the pond
-  { id: 'mat-1', x: -6.8, y: 0.03, z: -20.6, rotY: 0, label: 'นั่งเสื่อ' },
-  { id: 'mat-2', x: -6.8, y: 0.03, z: -26.4, rotY: 0, label: 'นั่งเสื่อ' },
-  // Swing seats (ชิงช้า) facing the pond (+Z)
-  { id: 'swing-1', x: 6.2, y: 0.22, z: -22.0, rotY: 0, label: 'นั่งชิงช้า' },
-  { id: 'swing-2', x: 7.4, y: 0.22, z: -22.0, rotY: 0, label: 'นั่งชิงช้า' },
-]
-
+const CAROUSEL_POS: [number, number, number] = [0, 0, -24.5]
+const CAROUSEL_RADIUS = 1.85
+const SWING_POS: [number, number, number] = [6.8, 0, -22.0]
+const SWING_OFFSETS_X = [-0.6, 0.6]
 const HORSE_COLORS = ['#fdfaf4', '#f7b2c4', '#fde08d', '#9ec5fe']
 
-function Carousel({ position }: { position: [number, number, number] }) {
-  const spinRef = useRef<THREE.Group>(null)
-  const horseRefs = useRef<Array<THREE.Group | null>>([])
+const MAT_SEATS: PromptTarget[] = [
+  { id: 'mat-1', x: -6.8, y: 0.03, z: -20.6, rotY: 0, label: 'นั่งเสื่อ' },
+  { id: 'mat-2', x: -6.8, y: 0.03, z: -26.4, rotY: 0, label: 'นั่งเสื่อ' },
+]
 
-  useFrame((state, delta) => {
-    if (spinRef.current) {
-      spinRef.current.rotation.y += Math.min(delta, 0.05) * 0.75
-    }
-    const t = state.clock.elapsedTime
-    horseRefs.current.forEach((horse, i) => {
-      if (horse) {
-        horse.position.y = 0.85 + Math.sin(t * 2.4 + i * 1.57) * 0.16
-      }
-    })
-  })
-
-  return (
-    <group position={position}>
-      {/* Static base step */}
-      <mesh position={[0, 0.12, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[3.1, 3.3, 0.24, 12]} />
-        <meshStandardMaterial color="#f5e6c8" roughness={0.88} flatShading />
-      </mesh>
-
-      {/* Spinning deck + roof + horses */}
-      <group ref={spinRef}>
-        <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[2.75, 2.85, 0.16, 12]} />
-          <meshStandardMaterial color="#fdf6ec" roughness={0.85} flatShading />
-        </mesh>
-
-        {/* Center golden pole */}
-        <mesh position={[0, 1.8, 0]} castShadow>
-          <cylinderGeometry args={[0.24, 0.3, 3.0, 8]} />
-          <meshStandardMaterial color="#f0cf75" roughness={0.35} metalness={0.45} flatShading />
-        </mesh>
-
-        {/* Scalloped pastel roof cone */}
-        <mesh position={[0, 3.55, 0]} castShadow>
-          <coneGeometry args={[3.25, 1.35, 12]} />
-          <meshStandardMaterial color="#f5a9c0" roughness={0.78} flatShading />
-        </mesh>
-        <mesh position={[0, 2.88, 0]} castShadow>
-          <cylinderGeometry args={[3.2, 3.2, 0.24, 12]} />
-          <meshStandardMaterial color="#fff9f0" roughness={0.82} flatShading />
-        </mesh>
-        <mesh position={[0, 4.32, 0]} castShadow>
-          <octahedronGeometry args={[0.26, 0]} />
-          <meshStandardMaterial color="#f5c84c" roughness={0.3} metalness={0.5} flatShading />
-        </mesh>
-
-        {/* 4 cute bobbing carousel horses */}
-        {HORSE_COLORS.map((color, i) => {
-          const ang = (i / 4) * Math.PI * 2
-          const px = Math.cos(ang) * 1.85
-          const pz = Math.sin(ang) * 1.85
-          return (
-            <group key={i} position={[px, 0, pz]} rotation={[0, -ang, 0]}>
-              {/* Pole */}
-              <mesh position={[0, 1.6, 0]}>
-                <cylinderGeometry args={[0.045, 0.045, 2.6, 5]} />
-                <meshStandardMaterial color="#e8c468" roughness={0.35} metalness={0.4} />
-              </mesh>
-              {/* Horse body */}
-              <group
-                ref={(el) => {
-                  horseRefs.current[i] = el
-                }}
-                position={[0, 0.85, 0]}
-              >
-                <mesh castShadow>
-                  <boxGeometry args={[0.38, 0.34, 0.72]} />
-                  <meshStandardMaterial color={color} roughness={0.8} flatShading />
-                </mesh>
-                <mesh position={[0, 0.26, 0.28]} rotation={[-0.35, 0, 0]} castShadow>
-                  <boxGeometry args={[0.24, 0.38, 0.24]} />
-                  <meshStandardMaterial color={color} roughness={0.8} flatShading />
-                </mesh>
-                <mesh position={[0, 0.2, 0]} castShadow>
-                  <boxGeometry args={[0.42, 0.1, 0.26]} />
-                  <meshStandardMaterial color="#059669" roughness={0.78} flatShading />
-                </mesh>
-              </group>
-            </group>
-          )
-        })}
-      </group>
-    </group>
-  )
+function getCarouselHorsePose(t: number, spin: number, index: number) {
+  const ang = (index / 4) * Math.PI * 2
+  const worldAng = ang - spin
+  const x = CAROUSEL_POS[0] + Math.cos(worldAng) * CAROUSEL_RADIUS
+  const z = CAROUSEL_POS[2] + Math.sin(worldAng) * CAROUSEL_RADIUS
+  const horseY = 0.85 + Math.sin(t * 2.4 + index * 1.57) * 0.16
+  return { x, y: horseY - 0.12, z, rotY: spin - ang, horseY }
 }
 
-function PicnicMat({ position, matColor }: { position: [number, number, number]; matColor: string }) {
-  return (
-    <group position={position}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} receiveShadow>
-        <planeGeometry args={[2.8, 2.2]} />
-        <meshStandardMaterial color={matColor} roughness={0.94} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.036, 0]}>
-        <planeGeometry args={[2.2, 1.65]} />
-        <meshStandardMaterial color="#fffcf7" roughness={0.94} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
-        <planeGeometry args={[1.4, 1.05]} />
-        <meshStandardMaterial color={matColor} roughness={0.94} />
-      </mesh>
-      {/* Cute picnic basket */}
-      <mesh position={[0.75, 0.18, -0.55]} castShadow>
-        <boxGeometry args={[0.48, 0.28, 0.36]} />
-        <meshStandardMaterial color="#c99162" roughness={0.88} flatShading />
-      </mesh>
-      <mesh position={[0.75, 0.36, -0.55]}>
-        <torusGeometry args={[0.16, 0.025, 5, 10, Math.PI]} />
-        <meshStandardMaterial color="#8f6b50" roughness={0.9} />
-      </mesh>
-    </group>
-  )
-}
-
-function SwingSet({ position }: { position: [number, number, number] }) {
-  const swing1Ref = useRef<THREE.Group>(null)
-  const swing2Ref = useRef<THREE.Group>(null)
-
-  useFrame((state) => {
-    const t = state.clock.elapsedTime
-    if (swing1Ref.current) swing1Ref.current.rotation.x = Math.sin(t * 1.45) * 0.22
-    if (swing2Ref.current) swing2Ref.current.rotation.x = Math.sin(t * 1.45 + 1.8) * 0.18
-  })
-
-  return (
-    <group position={position}>
-      {/* Top crossbar */}
-      <mesh position={[0, 2.55, 0]} castShadow>
-        <boxGeometry args={[3.4, 0.16, 0.16]} />
-        <meshStandardMaterial color="#a67c52" roughness={0.88} flatShading />
-      </mesh>
-      {/* Left A-frame */}
-      <mesh position={[-1.5, 1.28, -0.55]} rotation={[0.24, 0, 0]} castShadow>
-        <boxGeometry args={[0.14, 2.7, 0.14]} />
-        <meshStandardMaterial color="#8f6b50" roughness={0.9} flatShading />
-      </mesh>
-      <mesh position={[-1.5, 1.28, 0.55]} rotation={[-0.24, 0, 0]} castShadow>
-        <boxGeometry args={[0.14, 2.7, 0.14]} />
-        <meshStandardMaterial color="#8f6b50" roughness={0.9} flatShading />
-      </mesh>
-      {/* Right A-frame */}
-      <mesh position={[1.5, 1.28, -0.55]} rotation={[0.24, 0, 0]} castShadow>
-        <boxGeometry args={[0.14, 2.7, 0.14]} />
-        <meshStandardMaterial color="#8f6b50" roughness={0.9} flatShading />
-      </mesh>
-      <mesh position={[1.5, 1.28, 0.55]} rotation={[-0.24, 0, 0]} castShadow>
-        <boxGeometry args={[0.14, 2.7, 0.14]} />
-        <meshStandardMaterial color="#8f6b50" roughness={0.9} flatShading />
-      </mesh>
-
-      {/* Two swinging seats */}
-      {[
-        { x: -0.6, ref: swing1Ref },
-        { x: 0.6, ref: swing2Ref },
-      ].map(({ x, ref }, i) => (
-        <group key={i} ref={ref} position={[x, 2.5, 0]}>
-          <mesh position={[-0.28, -0.95, 0]}>
-            <cylinderGeometry args={[0.02, 0.02, 1.9, 4]} />
-            <meshStandardMaterial color="#6e655c" roughness={0.8} />
-          </mesh>
-          <mesh position={[0.28, -0.95, 0]}>
-            <cylinderGeometry args={[0.02, 0.02, 1.9, 4]} />
-            <meshStandardMaterial color="#6e655c" roughness={0.8} />
-          </mesh>
-          <mesh position={[0, -1.9, 0]} castShadow>
-            <boxGeometry args={[0.72, 0.09, 0.38]} />
-            <meshStandardMaterial color="#d29c6e" roughness={0.85} flatShading />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  )
+function getSwingSeatPose(t: number, index: number) {
+  const phase = index === 0 ? 0 : 1.8
+  const amp = index === 0 ? 0.22 : 0.18
+  const angle = Math.sin(t * 1.45 + phase) * amp
+  const x = SWING_POS[0] + SWING_OFFSETS_X[index]
+  const dy = -1.9 * Math.cos(angle)
+  const dz = -1.9 * Math.sin(angle)
+  const seatY = 2.5 + dy
+  return { x, y: seatY - 0.3, z: SWING_POS[2] + dz, rotY: 0, angle }
 }
 
 export default function ParkAttractions() {
-  const [nearest, setNearest] = useState<SeatItem | null>(null)
-  const nearestRef = useRef<SeatItem | null>(null)
+  const spinRef = useRef<THREE.Group>(null)
+  const spinAngleRef = useRef(0)
+  const horseRefs = useRef<Array<THREE.Group | null>>([])
+  const swingRefs = useRef<Array<THREE.Group | null>>([])
 
-  useFrame(() => {
-    let closest: SeatItem | null = null
-    let bestDist = 2.4
-    for (const s of ATTRACTIONS_SEATS) {
-      const dx = localPlayerState.x - s.x
-      const dz = localPlayerState.z - s.z
+  const [nearest, setNearest] = useState<PromptTarget | null>(null)
+  const nearestRef = useRef<PromptTarget | null>(null)
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05)
+    const t = state.clock.elapsedTime
+    spinAngleRef.current += dt * 0.75
+    const spin = spinAngleRef.current
+
+    if (spinRef.current) {
+      spinRef.current.rotation.y = spin
+    }
+
+    // Animate carousel horses
+    const liveTargets: PromptTarget[] = [...MAT_SEATS]
+    for (let i = 0; i < 4; i++) {
+      const pose = getCarouselHorsePose(t, spin, i)
+      const h = horseRefs.current[i]
+      if (h) h.position.y = pose.horseY
+      liveTargets.push({
+        id: `horse-${i}`,
+        x: pose.x,
+        y: pose.y,
+        z: pose.z,
+        rotY: pose.rotY,
+        label: 'นั่งม้าหมุน',
+        ride: { kind: 'carousel', index: i },
+      })
+    }
+
+    // Animate swing seats
+    for (let i = 0; i < 2; i++) {
+      const pose = getSwingSeatPose(t, i)
+      const s = swingRefs.current[i]
+      if (s) s.rotation.x = pose.angle
+      liveTargets.push({
+        id: `swing-${i}`,
+        x: pose.x,
+        y: pose.y,
+        z: pose.z,
+        rotY: pose.rotY,
+        label: 'นั่งชิงช้า',
+        ride: { kind: 'swing', index: i },
+      })
+    }
+
+    // Keep player riding attached smoothly to moving horse or swing
+    if (activeRide && localPlayerState.emote === 'sit') {
+      if (activeRide.kind === 'carousel') {
+        const pose = getCarouselHorsePose(t, spin, activeRide.index)
+        setPendingSeatTarget({ x: pose.x, y: pose.y, z: pose.z, rotationY: pose.rotY })
+      } else if (activeRide.kind === 'swing') {
+        const pose = getSwingSeatPose(t, activeRide.index)
+        setPendingSeatTarget({ x: pose.x, y: pose.y, z: pose.z, rotationY: pose.rotY })
+      }
+    }
+
+    // Find nearest interactable spot
+    let closest: PromptTarget | null = null
+    let bestDist = 2.6
+    for (const item of liveTargets) {
+      const dx = localPlayerState.x - item.x
+      const dz = localPlayerState.z - item.z
       const dist = Math.sqrt(dx * dx + dz * dz)
       if (dist < bestDist) {
         bestDist = dist
-        closest = s
+        closest = item
       }
     }
-    if (closest?.id !== nearestRef.current?.id) {
-      nearestRef.current = closest
+
+    nearestRef.current = closest
+    if (closest?.id !== nearest?.id) {
       setNearest(closest)
     }
   })
@@ -234,33 +138,176 @@ export default function ParkAttractions() {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       if (e.code !== 'KeyE') return
-      const seat = nearestRef.current
-      if (!seat) return
 
-      if (localPlayerState.emote === 'sit') {
-        setLocalEmote('idle')
-        setPendingSeatTarget(null)
-        return
+      if (activeRide || localPlayerState.emote === 'sit') {
+        if (activeRide || nearestRef.current) {
+          setActiveRide(null)
+          setLocalEmote('idle')
+          setPendingSeatTarget(null)
+          return
+        }
       }
-      setPendingSeatTarget({ x: seat.x, y: seat.y, z: seat.z, rotationY: seat.rotY })
+
+      const spot = nearestRef.current
+      if (!spot) return
+      setActiveRide(spot.ride ?? null)
+      setPendingSeatTarget({ x: spot.x, y: spot.y, z: spot.z, rotationY: spot.rotY })
       setLocalEmote('sit')
     }
+
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
   return (
     <group>
-      <Carousel position={[0, 0, -24.5]} />
-      <SwingSet position={[6.8, 0, -22.0]} />
-      <PicnicMat position={[-6.8, 0, -20.6]} matColor="#f7b2c4" />
-      <PicnicMat position={[-6.8, 0, -26.4]} matColor="#9cd198" />
+      {/* Carousel */}
+      <group position={CAROUSEL_POS}>
+        <mesh position={[0, 0.12, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[3.1, 3.3, 0.24, 12]} />
+          <meshStandardMaterial color="#f5e6c8" roughness={0.88} flatShading />
+        </mesh>
+
+        <group ref={spinRef}>
+          <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[2.75, 2.85, 0.16, 12]} />
+            <meshStandardMaterial color="#fdf6ec" roughness={0.85} flatShading />
+          </mesh>
+          <mesh position={[0, 1.8, 0]} castShadow>
+            <cylinderGeometry args={[0.24, 0.3, 3.0, 8]} />
+            <meshStandardMaterial color="#f0cf75" roughness={0.35} metalness={0.45} flatShading />
+          </mesh>
+          <mesh position={[0, 3.55, 0]} castShadow>
+            <coneGeometry args={[3.25, 1.35, 12]} />
+            <meshStandardMaterial color="#f5a9c0" roughness={0.78} flatShading />
+          </mesh>
+          <mesh position={[0, 2.88, 0]} castShadow>
+            <cylinderGeometry args={[3.2, 3.2, 0.24, 12]} />
+            <meshStandardMaterial color="#fff9f0" roughness={0.82} flatShading />
+          </mesh>
+          <mesh position={[0, 4.32, 0]} castShadow>
+            <octahedronGeometry args={[0.26, 0]} />
+            <meshStandardMaterial color="#f5c84c" roughness={0.3} metalness={0.5} flatShading />
+          </mesh>
+
+          {HORSE_COLORS.map((color, i) => {
+            const ang = (i / 4) * Math.PI * 2
+            const px = Math.cos(ang) * CAROUSEL_RADIUS
+            const pz = Math.sin(ang) * CAROUSEL_RADIUS
+            return (
+              <group key={i} position={[px, 0, pz]} rotation={[0, -ang, 0]}>
+                <mesh position={[0, 1.6, 0]}>
+                  <cylinderGeometry args={[0.045, 0.045, 2.6, 5]} />
+                  <meshStandardMaterial color="#e8c468" roughness={0.35} metalness={0.4} />
+                </mesh>
+                <group
+                  ref={(el) => {
+                    horseRefs.current[i] = el
+                  }}
+                  position={[0, 0.85, 0]}
+                >
+                  <mesh castShadow>
+                    <boxGeometry args={[0.38, 0.34, 0.72]} />
+                    <meshStandardMaterial color={color} roughness={0.8} flatShading />
+                  </mesh>
+                  <mesh position={[0, 0.26, 0.28]} rotation={[-0.35, 0, 0]} castShadow>
+                    <boxGeometry args={[0.24, 0.38, 0.24]} />
+                    <meshStandardMaterial color={color} roughness={0.8} flatShading />
+                  </mesh>
+                  <mesh position={[0, 0.2, 0]} castShadow>
+                    <boxGeometry args={[0.42, 0.1, 0.26]} />
+                    <meshStandardMaterial color="#059669" roughness={0.78} flatShading />
+                  </mesh>
+                </group>
+              </group>
+            )
+          })}
+        </group>
+      </group>
+
+      {/* Swing Set */}
+      <group position={SWING_POS}>
+        <mesh position={[0, 2.55, 0]} castShadow>
+          <boxGeometry args={[3.4, 0.16, 0.16]} />
+          <meshStandardMaterial color="#a67c52" roughness={0.88} flatShading />
+        </mesh>
+        {[-1.5, 1.5].map((lx) => (
+          <group key={lx}>
+            <mesh position={[lx, 1.28, -0.55]} rotation={[0.24, 0, 0]} castShadow>
+              <boxGeometry args={[0.14, 2.7, 0.14]} />
+              <meshStandardMaterial color="#8f6b50" roughness={0.9} flatShading />
+            </mesh>
+            <mesh position={[lx, 1.28, 0.55]} rotation={[-0.24, 0, 0]} castShadow>
+              <boxGeometry args={[0.14, 2.7, 0.14]} />
+              <meshStandardMaterial color="#8f6b50" roughness={0.9} flatShading />
+            </mesh>
+          </group>
+        ))}
+
+        {SWING_OFFSETS_X.map((x, i) => (
+          <group
+            key={i}
+            ref={(el) => {
+              swingRefs.current[i] = el
+            }}
+            position={[x, 2.5, 0]}
+          >
+            <mesh position={[-0.28, -0.95, 0]}>
+              <cylinderGeometry args={[0.02, 0.02, 1.9, 4]} />
+              <meshStandardMaterial color="#6e655c" roughness={0.8} />
+            </mesh>
+            <mesh position={[0.28, -0.95, 0]}>
+              <cylinderGeometry args={[0.02, 0.02, 1.9, 4]} />
+              <meshStandardMaterial color="#6e655c" roughness={0.8} />
+            </mesh>
+            <mesh position={[0, -1.9, 0]} castShadow>
+              <boxGeometry args={[0.72, 0.09, 0.38]} />
+              <meshStandardMaterial color="#d29c6e" roughness={0.85} flatShading />
+            </mesh>
+          </group>
+        ))}
+      </group>
+
+      {/* Picnic Mats */}
+      {[
+        { pos: [-6.8, 0, -20.6] as [number, number, number], matColor: '#f7b2c4' },
+        { pos: [-6.8, 0, -26.4] as [number, number, number], matColor: '#9cd198' },
+      ].map(({ pos, matColor }, idx) => (
+        <group key={idx} position={pos}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} receiveShadow>
+            <planeGeometry args={[2.8, 2.2]} />
+            <meshStandardMaterial color={matColor} roughness={0.94} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.036, 0]}>
+            <planeGeometry args={[2.2, 1.65]} />
+            <meshStandardMaterial color="#fffcf7" roughness={0.94} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
+            <planeGeometry args={[1.4, 1.05]} />
+            <meshStandardMaterial color={matColor} roughness={0.94} />
+          </mesh>
+          <mesh position={[0.75, 0.18, -0.55]} castShadow>
+            <boxGeometry args={[0.48, 0.28, 0.36]} />
+            <meshStandardMaterial color="#c99162" roughness={0.88} flatShading />
+          </mesh>
+          <mesh position={[0.75, 0.36, -0.55]}>
+            <torusGeometry args={[0.16, 0.025, 5, 10, Math.PI]} />
+            <meshStandardMaterial color="#8f6b50" roughness={0.9} />
+          </mesh>
+        </group>
+      ))}
 
       {nearest && (
-        <Html position={[nearest.x, nearest.y + 1.35, nearest.z]} center distanceFactor={10}>
+        <Html
+          position={[nearest.x, nearest.y + 1.4, nearest.z]}
+          center
+          distanceFactor={10}
+          occlude={false}
+          zIndexRange={[90, 0]}
+        >
           <div
             style={{
-              width: 'max-content',
+              display: 'inline-block',
               padding: '3px 10px',
               borderRadius: 999,
               background: 'rgba(255, 255, 255, 0.92)',
@@ -273,7 +320,7 @@ export default function ParkAttractions() {
               pointerEvents: 'none',
             }}
           >
-            [E] {localPlayerState.emote === 'sit' ? 'ลุก' : nearest.label}
+            [E] {activeRide || localPlayerState.emote === 'sit' ? 'ลง' : nearest.label}
           </div>
         </Html>
       )}

@@ -10,9 +10,11 @@ import MobileControls from './components/MobileControls'
 import AvatarMesh from './components/AvatarMesh'
 import WardrobeModal from './components/WardrobeModal'
 import ParkAttractions from './components/ParkAttractions'
+import { BoardGameModal, BoardGamesScene } from './components/BoardGames'
 import {
   localPlayerState,
   pendingSeatTarget,
+  setActiveRide,
   setLocalEmote,
   setPendingSeatTarget,
   subscribeLocalUi,
@@ -842,6 +844,11 @@ function PlayerCharacter() {
         clearAllInputs()
         return
       }
+      // Never latch movement keys during OS/browser shortcuts (e.g. Alt+Tab, Ctrl+T, Ctrl+W)
+      if (e.altKey || e.ctrlKey || e.metaKey) {
+        clearAllInputs()
+        return
+      }
       const code = e.code
       if (
         code === 'KeyW' ||
@@ -879,12 +886,14 @@ function PlayerCharacter() {
     // Capture-phase keyup guarantees release even when inputs stop event propagation
     window.addEventListener('keyup', onKeyUp, true)
     window.addEventListener('blur', clearAllInputs)
+    window.addEventListener('pagehide', clearAllInputs)
     window.addEventListener('focusin', onFocusIn)
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp, true)
       window.removeEventListener('blur', clearAllInputs)
+      window.removeEventListener('pagehide', clearAllInputs)
       window.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
@@ -992,8 +1001,11 @@ function PlayerCharacter() {
 
     const activeEl = document.activeElement as HTMLElement | null
     const typing = Boolean(activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'))
-    if (typing) {
+    if (typing || document.hidden || !document.hasFocus()) {
       keysRef.current = {}
+      if (document.hidden || !document.hasFocus()) {
+        setVirtualMoveInput(0, 0)
+      }
     }
 
     const keys = keysRef.current
@@ -1013,6 +1025,7 @@ function PlayerCharacter() {
     }
 
     if (isMoving) {
+      setActiveRide(null)
       if (localPlayerState.emote !== 'idle') {
         setLocalEmote('idle')
       }
@@ -1230,6 +1243,7 @@ function SceneContent() {
       <CampusProps />
       <InteractableChairs />
       <ParkAttractions />
+      <BoardGamesScene />
       <PlayerCharacter />
       <RemotePlayers />
     </>
@@ -1240,7 +1254,6 @@ export default function App() {
   return (
     <div className="app-shell">
       <div className="hud-badge">
-        <h1 className="hud-title">KUKPS World — มก.กพส.</h1>
         <p className="hud-subtitle">สระพระพิรุณ &amp; ถนนชมพูพันธุ์ทิพย์</p>
       </div>
 
@@ -1266,6 +1279,7 @@ export default function App() {
       <MobileControls />
       <BottomHud />
       <WardrobeModal />
+      <BoardGameModal />
       <VoiceChat />
     </div>
   )

@@ -56,6 +56,11 @@ export interface SeatTarget {
   rotationY: number
 }
 
+export interface ActiveRide {
+  kind: 'carousel' | 'swing'
+  index: number
+}
+
 interface PositionPacket {
   type: 'pos'
   x: number
@@ -72,6 +77,17 @@ interface ChatPacket {
   type: 'chat'
   id: string
   text: string
+  timestamp: number
+}
+
+export interface BoardGamePacket {
+  type: 'board_game'
+  tableId: string
+  game: 'xo' | 'checkers'
+  board: unknown
+  turn: string
+  winner: string | null
+  lastMoveBy?: string
   timestamp: number
 }
 
@@ -103,6 +119,12 @@ export function setPendingSeatTarget(target: SeatTarget | null) {
   pendingSeatTarget = target
 }
 
+// Active moving ride (carousel horse / swing) cleared when stepping off or moving
+export let activeRide: ActiveRide | null = null
+export function setActiveRide(ride: ActiveRide | null) {
+  activeRide = ride
+}
+
 // Virtual touch controls read inside useFrame without triggering re-renders
 export const virtualMoveInput = { x: 0, z: 0 }
 export function setVirtualMoveInput(x: number, z: number) {
@@ -113,11 +135,14 @@ export function setVirtualMoveInput(x: number, z: number) {
 export const remotePlayersMap = new Map<string, RemotePlayerState>()
 
 type Listener = () => void
+type BoardGameListener = (packet: BoardGamePacket) => void
 const rosterListeners = new Set<Listener>()
 const localUiListeners = new Set<Listener>()
 const remoteChatListeners = new Map<string, Set<Listener>>()
+const boardGameListeners = new Set<BoardGameListener>()
 
 let sendChatFn: ((text: string) => void) | null = null
+let sendBoardGameFn: ((packet: BoardGamePacket) => void) | null = null
 
 function notifyRosterListeners() {
   rosterListeners.forEach((listener) => listener())
@@ -156,6 +181,24 @@ export function subscribeRemoteChat(identity: string, listener: Listener): () =>
     set?.delete(listener)
     if (set && set.size === 0) remoteChatListeners.delete(identity)
   }
+}
+
+export function subscribeBoardGame(listener: BoardGameListener): () => void {
+  boardGameListeners.add(listener)
+  return () => {
+    boardGameListeners.delete(listener)
+  }
+}
+
+export function sendBoardGamePacket(
+  packet: Omit<BoardGamePacket, 'type' | 'timestamp'>,
+) {
+  const full: BoardGamePacket = {
+    type: 'board_game',
+    ...packet,
+    timestamp: Date.now(),
+  }
+  sendBoardGameFn?.(full)
 }
 
 export function getRemotePlayerIds(): string[] {
@@ -247,13 +290,34 @@ export function usePlayerSync() {
       room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
     }
 
+    sendBoardGameFn = (packet: BoardGamePacket) => {
+      const bytes = encoder.encode(JSON.stringify(packet))
+      room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
+    }
+
     const handleDataReceived = (payload: Uint8Array, participant?: { identity: string }) => {
       const identity = participant?.identity
       if (!identity || identity === room.localParticipant.identity) return
 
       try {
         const raw = JSON.parse(decoder.decode(payload)) as Partial<Omit<PositionPacket, 'type'>> &
-          Partial<Omit<ChatPacket, 'type'>> & { type?: string }
+          Partial<Omit<ChatPacket, 'type'>> &
+          Partial<Omit<BoardGamePacket, 'type'>> & { type?: string }
+
+        if (raw.type === 'board_game' && typeof raw.tableId === 'string' && (raw.game === 'xo' || raw.game === 'checkers')) {
+          const packet: BoardGamePacket = {
+            type: 'board_game',
+            tableId: raw.tableId,
+            game: raw.game,
+            board: raw.board,
+            turn: typeof raw.turn === 'string' ? raw.turn : '',
+            winner: typeof raw.winner === 'string' ? raw.winner : null,
+            lastMoveBy: typeof raw.lastMoveBy === 'string' ? raw.lastMoveBy : undefined,
+            timestamp: typeof raw.timestamp === 'number' ? raw.timestamp : Date.now(),
+          }
+          boardGameListeners.forEach((listener) => listener(packet))
+          return
+        }
 
         if (raw.type === 'chat' && typeof raw.text === 'string') {
           const senderId = typeof raw.id === 'string' && raw.id ? raw.id : identity
@@ -401,6 +465,7 @@ export function usePlayerSync() {
 
     return () => {
       sendChatFn = null
+      sendBoardGameFn = null
       window.clearInterval(timerId)
       room.off(RoomEvent.DataReceived, handleDataReceived)
       room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)

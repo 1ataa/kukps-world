@@ -1,7 +1,10 @@
-# Token Optimization & Strict Context Rules
-1. Always read `PROJECT_MAP.md` first (if it exists) before scanning directories or opening multiple files.
-2. NEVER re-read files you have already read in this session unless they were modified outside your edits.
-3. Read ONLY the specific files directly related to the task. Do NOT scan `node_modules`, `dist`, `.git`, lock files, or unrelated components.
-4. When modifying code, output/apply ONLY minimal targeted diffs/patches. Never rewrite an entire file if only a small section changes.
-5. Keep responses concise: state what you changed and which files were touched. Skip long explanations unless asked.
-6. After adding, removing, or significantly changing files, update `PROJECT_MAP.md` briefly with the new file paths and exported roles.
+# Rules for kukps-world
+- Always read `PROJECT_MAP.md` first before anything else; never scan the entire project.
+- Ignore `node_modules`, `dist`, `.git`, and lock files (`package-lock.json`).
+- Open and read only the specific files that need editing according to `PROJECT_MAP.md`.
+- Never re-read the same unchanged file twice within the same conversation.
+- Make minimal, targeted diffs; never rewrite an entire file when only a small part changes.
+- After adding, removing, or significantly modifying files, update `PROJECT_MAP.md` to stay accurate.
+- Keep components modular inside `src/components/` instead of bloating `src/App.tsx`.
+- For 3D performance: avoid `setState` inside `useFrame`, use low-poly geometries, keep `dpr={[1, 1.5]}`.
+- Answer briefly. No long explanations unless asked.
