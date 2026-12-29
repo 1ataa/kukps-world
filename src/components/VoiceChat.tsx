@@ -1,5 +1,10 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant } from '@livekit/components-react'
+import {
+  LiveKitRoom,
+  RoomAudioRenderer,
+  useLocalParticipant,
+  useMaybeRoomContext,
+} from '@livekit/components-react'
 import { Mic, MicOff, RefreshCw } from 'lucide-react'
 import { PlayerSyncBridge, setLocalName } from '../hooks/usePlayerSync'
 
@@ -23,6 +28,34 @@ function getInitialName(): string {
     // Ignore storage errors
   }
   return `player-${Math.random().toString(36).slice(2, 6)}`
+}
+
+/**
+ * Unlocks browser autoplay audio playback on the very first user gesture
+ * (walk, tap, click, or key press) without requiring the user to turn on their mic.
+ */
+function AudioUnlockBridge() {
+  const room = useMaybeRoomContext()
+
+  useEffect(() => {
+    if (!room) return
+    const unlock = () => {
+      if (!room.canPlaybackAudio) {
+        room.startAudio().catch(() => {})
+      }
+    }
+    unlock()
+    window.addEventListener('pointerdown', unlock, { passive: true })
+    window.addEventListener('touchstart', unlock, { passive: true })
+    window.addEventListener('keydown', unlock, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('touchstart', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [room])
+
+  return null
 }
 
 function MicToggleButton() {
@@ -189,6 +222,7 @@ function VoiceChat() {
             style={{ display: 'contents' }}
           >
             <RoomAudioRenderer />
+            <AudioUnlockBridge />
             <PlayerSyncBridge />
             <MicToggleButton />
           </LiveKitRoom>
