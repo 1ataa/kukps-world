@@ -132,7 +132,13 @@ export default function InteractableChairs() {
             </mesh>
 
             {isNear && (
-              <Html position={[0, 1.45, 0]} center distanceFactor={10}>
+              <Html
+                position={[0, 1.45, 0]}
+                center
+                distanceFactor={10}
+                wrapperClass="html-pass-through"
+                style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+              >
                 <div
                   style={{
                     width: 'max-content',

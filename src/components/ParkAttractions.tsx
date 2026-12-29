@@ -304,6 +304,8 @@ export default function ParkAttractions() {
           distanceFactor={10}
           occlude={false}
           zIndexRange={[90, 0]}
+          wrapperClass="html-pass-through"
+          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
         >
           <div
             style={{

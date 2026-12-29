@@ -886,7 +886,6 @@ function PlayerCharacter() {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       e.preventDefault()
-      clearAllInputs()
     }
 
     window.addEventListener('keydown', onKeyDown)
@@ -1169,7 +1168,15 @@ function PlayerCharacter() {
 
       {/* Name Tag */}
       {htmlReady && (
-        <Html position={[0, 2.52, 0]} center distanceFactor={10} occlude={false} zIndexRange={[100, 0]}>
+        <Html
+          position={[0, 2.52, 0]}
+          center
+          distanceFactor={10}
+          occlude={false}
+          zIndexRange={[100, 0]}
+          wrapperClass="html-pass-through"
+          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+        >
           <div
             style={{
               display: 'inline-block',
@@ -1191,7 +1198,13 @@ function PlayerCharacter() {
 
       {/* Speech Bubble */}
       {htmlReady && bubbleText && (
-        <Html position={[0, 3.15, 0]} center distanceFactor={10}>
+        <Html
+          position={[0, 3.15, 0]}
+          center
+          distanceFactor={10}
+          wrapperClass="html-pass-through"
+          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+        >
           <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 180 }}>
             <div
               style={{

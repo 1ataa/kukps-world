@@ -303,7 +303,15 @@ export function BoardGamesScene() {
             ))}
 
             {isNear && !openTableId && (
-              <Html position={[0, 1.55, 0]} center distanceFactor={10} occlude={false} zIndexRange={[90, 0]}>
+              <Html
+                position={[0, 1.55, 0]}
+                center
+                distanceFactor={10}
+                occlude={false}
+                zIndexRange={[90, 0]}
+                wrapperClass="html-pass-through"
+                style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+              >
                 <div
                   style={{
                     display: 'inline-block',

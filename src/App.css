@@ -224,6 +224,13 @@
   animation: bg-win-bounce 600ms ease-out;
 }
 
+.html-pass-through,
+.html-pass-through * {
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
 .bg-confetti-piece {
   position: absolute;
   top: 0;

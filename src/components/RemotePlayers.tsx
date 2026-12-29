@@ -141,7 +141,15 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       />
 
       {/* Name Tag */}
-      <Html position={[0, 2.52, 0]} center distanceFactor={10} occlude={false} zIndexRange={[100, 0]}>
+      <Html
+        position={[0, 2.52, 0]}
+        center
+        distanceFactor={10}
+        occlude={false}
+        zIndexRange={[100, 0]}
+        wrapperClass="html-pass-through"
+        style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+      >
         <div
           style={{
             display: 'inline-block',
@@ -162,7 +170,13 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
       {/* Speech Bubble */}
       {bubbleText && (
-        <Html position={[0, 3.15, 0]} center distanceFactor={10}>
+        <Html
+          position={[0, 3.15, 0]}
+          center
+          distanceFactor={10}
+          wrapperClass="html-pass-through"
+          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+        >
           <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 180 }}>
             <div
               style={{
