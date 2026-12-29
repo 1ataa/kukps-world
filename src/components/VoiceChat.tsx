@@ -94,9 +94,13 @@ function VoiceChat() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ room: ROOM_NAME, identity }),
       })
-      const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string }
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string
+        error?: string
+        message?: string
+      }
       if (!res.ok || !data.token) {
-        throw new Error(data.error || 'เชื่อมต่อห้องไม่สำเร็จ')
+        throw new Error(data.error || data.message || `เชื่อมต่อห้องไม่สำเร็จ (${res.status})`)
       }
       setToken(data.token)
       setConnected(true)
