@@ -1,9 +1,26 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import VoiceChat from './components/VoiceChat'
 import RemotePlayers from './components/RemotePlayers'
-import { updateLocalPlayerState } from './hooks/usePlayerSync'
+import InteractableChairs from './components/InteractableChairs'
+import BottomHud from './components/BottomHud'
+import MobileControls from './components/MobileControls'
+import AvatarMesh from './components/AvatarMesh'
+import WardrobeModal from './components/WardrobeModal'
+import ParkAttractions from './components/ParkAttractions'
+import {
+  localPlayerState,
+  pendingSeatTarget,
+  setLocalEmote,
+  setPendingSeatTarget,
+  subscribeLocalUi,
+  updateLocalPlayerState,
+  setVirtualMoveInput,
+  virtualMoveInput,
+  type AvatarConfig,
+} from './hooks/usePlayerSync'
 import './App.css'
 
 // Deterministic pseudo-random generator for stable layout
@@ -222,14 +239,14 @@ function PhraPhirunPond() {
 
   const lilyPads = useMemo(
     () => [
-      { pos: [-4.6, -0.1, -6.2] as [number, number, number], s: 0.9, rot: 0.4, flower: true },
-      { pos: [-3.4, -0.1, -5.0] as [number, number, number], s: 0.65, rot: 1.9, flower: false },
-      { pos: [4.8, -0.1, -6.8] as [number, number, number], s: 0.85, rot: 2.5, flower: true },
-      { pos: [5.6, -0.1, 4.9] as [number, number, number], s: 0.95, rot: 0.9, flower: true },
-      { pos: [4.2, -0.1, 6.2] as [number, number, number], s: 0.62, rot: 3.1, flower: false },
-      { pos: [-5.1, -0.1, 6.4] as [number, number, number], s: 0.82, rot: 1.2, flower: false },
-      { pos: [-3.9, -0.1, 7.2] as [number, number, number], s: 0.72, rot: 2.2, flower: true },
-      { pos: [-5.3, -0.1, 0.8] as [number, number, number], s: 0.7, rot: 0.1, flower: false },
+      { pos: [-4.6, 0.165, -6.2] as [number, number, number], s: 0.9, rot: 0.4, flower: true },
+      { pos: [-3.4, 0.165, -5.0] as [number, number, number], s: 0.65, rot: 1.9, flower: false },
+      { pos: [4.8, 0.165, -6.8] as [number, number, number], s: 0.85, rot: 2.5, flower: true },
+      { pos: [5.6, 0.165, 4.9] as [number, number, number], s: 0.95, rot: 0.9, flower: true },
+      { pos: [4.2, 0.165, 6.2] as [number, number, number], s: 0.62, rot: 3.1, flower: false },
+      { pos: [-5.1, 0.165, 6.4] as [number, number, number], s: 0.82, rot: 1.2, flower: false },
+      { pos: [-3.9, 0.165, 7.2] as [number, number, number], s: 0.72, rot: 2.2, flower: true },
+      { pos: [-5.3, 0.165, 0.8] as [number, number, number], s: 0.7, rot: 0.1, flower: false },
     ],
     [],
   )
@@ -237,55 +254,55 @@ function PhraPhirunPond() {
   useFrame((state) => {
     const t = state.clock.elapsedTime
     if (waterRef.current) {
-      waterRef.current.position.y = -0.14 + Math.sin(t * 1.4) * 0.025
+      waterRef.current.position.y = 0.14 + Math.sin(t * 1.4) * 0.018
     }
     if (rippleRef.current) {
       const pulse = 1 + ((t * 0.45) % 1) * 1.35
       rippleRef.current.scale.set(pulse, pulse, 1)
       const mat = rippleRef.current.material as THREE.MeshBasicMaterial
-      mat.opacity = Math.max(0, 0.42 * (1 - ((t * 0.45) % 1)))
+      mat.opacity = Math.max(0, 0.48 * (1 - ((t * 0.45) % 1)))
     }
   })
 
   const innerW = POND_HALF_W * 2 - 0.6
   const innerD = POND_HALF_D * 2 - 0.6
   const curbW = 0.85
-  const curbH = 0.34
+  const curbH = 0.46
 
   return (
     <group position={[0, 0, 0]}>
-      {/* Warm sandy-teal pond floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.45, 0]} receiveShadow>
+      {/* Warm sandy-teal pond floor (above meadow plane so water shows clearly) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow>
         <planeGeometry args={[innerW + 0.5, innerD + 0.5]} />
-        <meshStandardMaterial color="#67a9b3" roughness={0.95} />
+        <meshStandardMaterial color="#3d8fa3" roughness={0.95} />
       </mesh>
 
-      {/* Translucent pastel water surface */}
-      <mesh ref={waterRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.14, 0]} receiveShadow>
+      {/* Translucent pastel blue water surface */}
+      <mesh ref={waterRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.14, 0]} receiveShadow>
         <planeGeometry args={[innerW + 0.4, innerD + 0.4]} />
         <meshStandardMaterial
-          color="#7bd5e8"
-          roughness={0.22}
-          metalness={0.08}
+          color="#5ecbf0"
+          roughness={0.18}
+          metalness={0.1}
           transparent
-          opacity={0.82}
+          opacity={0.78}
         />
       </mesh>
 
       {/* Cream stone curbs framing the rectangular pond */}
-      <mesh position={[0, curbH / 2 - 0.08, -POND_HALF_D]} castShadow receiveShadow>
+      <mesh position={[0, curbH / 2 - 0.04, -POND_HALF_D]} castShadow receiveShadow>
         <boxGeometry args={[POND_HALF_W * 2 + curbW, curbH, curbW]} />
         <meshStandardMaterial color="#efe6d4" roughness={0.88} flatShading />
       </mesh>
-      <mesh position={[0, curbH / 2 - 0.08, POND_HALF_D]} castShadow receiveShadow>
+      <mesh position={[0, curbH / 2 - 0.04, POND_HALF_D]} castShadow receiveShadow>
         <boxGeometry args={[POND_HALF_W * 2 + curbW, curbH, curbW]} />
         <meshStandardMaterial color="#efe6d4" roughness={0.88} flatShading />
       </mesh>
-      <mesh position={[-POND_HALF_W, curbH / 2 - 0.08, 0]} castShadow receiveShadow>
+      <mesh position={[-POND_HALF_W, curbH / 2 - 0.04, 0]} castShadow receiveShadow>
         <boxGeometry args={[curbW, curbH, POND_HALF_D * 2 - curbW]} />
         <meshStandardMaterial color="#efe6d4" roughness={0.88} flatShading />
       </mesh>
-      <mesh position={[POND_HALF_W, curbH / 2 - 0.08, 0]} castShadow receiveShadow>
+      <mesh position={[POND_HALF_W, curbH / 2 - 0.04, 0]} castShadow receiveShadow>
         <boxGeometry args={[curbW, curbH, POND_HALF_D * 2 - curbW]} />
         <meshStandardMaterial color="#efe6d4" roughness={0.88} flatShading />
       </mesh>
@@ -309,34 +326,98 @@ function PhraPhirunPond() {
         </group>
       ))}
 
-      {/* Cute central stepped pedestal inspired by สระพระพิรุณ */}
-      <group position={[0, -0.05, 0]}>
-        <mesh ref={rippleRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, 0]}>
-          <ringGeometry args={[1.65, 1.85, 24]} />
-          <meshBasicMaterial color="#e9fbff" transparent opacity={0.35} />
+      {/* Central stepped stone island & stylized Phra Phirun (องค์พระพิรุณ) statue */}
+      <group position={[0, 0.05, 0]}>
+        <mesh ref={rippleRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.125, 0]}>
+          <ringGeometry args={[2.15, 2.38, 28]} />
+          <meshBasicMaterial color="#e9fbff" transparent opacity={0.45} />
         </mesh>
 
-        <mesh position={[0, 0.15, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[1.9, 2.2, 0.45, 8]} />
+        {/* Stepped stone plinth */}
+        <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[2.15, 2.45, 0.45, 8]} />
           <meshStandardMaterial color="#e8dfd0" roughness={0.85} flatShading />
         </mesh>
-        <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[1.15, 1.4, 0.45, 8]} />
+        <mesh position={[0, 0.62, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[1.38, 1.65, 0.45, 8]} />
           <meshStandardMaterial color="#f1e9da" roughness={0.82} flatShading />
         </mesh>
-        <mesh position={[0, 1.25, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[0.42, 0.62, 1.0, 6]} />
-          <meshStandardMaterial color="#dfd4c0" roughness={0.8} flatShading />
+        {/* Lotus-tier pedestal */}
+        <mesh position={[0, 1.12, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.85, 1.08, 0.56, 8]} />
+          <meshStandardMaterial color="#e5dac6" roughness={0.8} flatShading />
         </mesh>
-        {/* Stylized green-gold emblem crystal / ornament on top */}
-        <mesh position={[0, 2.1, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-          <octahedronGeometry args={[0.52, 0]} />
-          <meshStandardMaterial color="#5ca87c" roughness={0.35} metalness={0.18} flatShading />
+        <mesh position={[0, 1.46, 0]} castShadow>
+          <cylinderGeometry args={[0.92, 0.78, 0.18, 10]} />
+          <meshStandardMaterial color="#e8c872" roughness={0.45} metalness={0.3} flatShading />
         </mesh>
-        <mesh position={[0, 2.1, 0]} rotation={[Math.PI / 4, 0, Math.PI / 4]}>
-          <torusGeometry args={[0.72, 0.05, 6, 12]} />
-          <meshStandardMaterial color="#f0cf84" roughness={0.4} metalness={0.25} flatShading />
-        </mesh>
+
+        {/* Stylized low-poly Phra Phirun statue (KU emerald-gold patina) */}
+        <group position={[0, 1.56, 0]}>
+          {/* Gold aura arch behind the statue */}
+          <mesh position={[0, 1.35, -0.22]}>
+            <torusGeometry args={[0.98, 0.06, 6, 18, Math.PI * 1.25]} />
+            <meshStandardMaterial color="#e8c468" roughness={0.35} metalness={0.38} flatShading />
+          </mesh>
+
+          {/* Pleated lower garment (ผ้านุ่ง/โจงกระเบน) */}
+          <mesh position={[0, 0.44, 0]} castShadow>
+            <cylinderGeometry args={[0.32, 0.46, 0.88, 6]} />
+            <meshStandardMaterial color="#3c8a66" roughness={0.48} metalness={0.22} flatShading />
+          </mesh>
+          {/* Gold belt sash */}
+          <mesh position={[0, 0.86, 0]} castShadow>
+            <cylinderGeometry args={[0.34, 0.36, 0.14, 6]} />
+            <meshStandardMaterial color="#e8c468" roughness={0.35} metalness={0.38} flatShading />
+          </mesh>
+
+          {/* Torso & shoulders */}
+          <mesh position={[0, 1.24, 0]} castShadow>
+            <cylinderGeometry args={[0.42, 0.3, 0.68, 6]} />
+            <meshStandardMaterial color="#469973" roughness={0.45} metalness={0.22} flatShading />
+          </mesh>
+          {/* Gold chest ornament (สังวาลย์) */}
+          <mesh position={[0, 1.3, 0.04]} rotation={[0, 0, -0.6]}>
+            <torusGeometry args={[0.36, 0.045, 5, 10]} />
+            <meshStandardMaterial color="#f0cf75" roughness={0.3} metalness={0.45} flatShading />
+          </mesh>
+
+          {/* Arms */}
+          <mesh position={[-0.46, 1.2, 0.05]} rotation={[0.25, 0, 0.28]} castShadow>
+            <cylinderGeometry args={[0.09, 0.1, 0.62, 6]} />
+            <meshStandardMaterial color="#469973" roughness={0.45} metalness={0.22} flatShading />
+          </mesh>
+          <mesh position={[0.46, 1.24, 0.08]} rotation={[-0.35, 0, -0.22]} castShadow>
+            <cylinderGeometry args={[0.09, 0.1, 0.62, 6]} />
+            <meshStandardMaterial color="#469973" roughness={0.45} metalness={0.22} flatShading />
+          </mesh>
+
+          {/* Stylized staff / rain scepter held on the right */}
+          <mesh position={[0.58, 1.15, 0.18]} castShadow>
+            <cylinderGeometry args={[0.04, 0.05, 2.1, 5]} />
+            <meshStandardMaterial color="#e8c468" roughness={0.35} metalness={0.42} flatShading />
+          </mesh>
+          <mesh position={[0.58, 2.25, 0.18]} castShadow>
+            <octahedronGeometry args={[0.14, 0]} />
+            <meshStandardMaterial color="#7bd5e8" roughness={0.2} metalness={0.2} flatShading />
+          </mesh>
+
+          {/* Head */}
+          <mesh position={[0, 1.82, 0]} castShadow>
+            <dodecahedronGeometry args={[0.26, 0]} />
+            <meshStandardMaterial color="#4ba179" roughness={0.42} metalness={0.22} flatShading />
+          </mesh>
+
+          {/* Tiered Thai pointed crown (ชฎา / มงกุฎ) */}
+          <mesh position={[0, 2.06, 0]} castShadow>
+            <cylinderGeometry args={[0.22, 0.28, 0.18, 6]} />
+            <meshStandardMaterial color="#f0cf75" roughness={0.32} metalness={0.48} flatShading />
+          </mesh>
+          <mesh position={[0, 2.38, 0]} castShadow>
+            <coneGeometry args={[0.18, 0.56, 6]} />
+            <meshStandardMaterial color="#e8c468" roughness={0.3} metalness={0.5} flatShading />
+          </mesh>
+        </group>
       </group>
 
       {/* Floating lily pads & lotus blossoms */}
@@ -637,13 +718,6 @@ function FallingPetals() {
 }
 
 function CampusProps() {
-  const benches: Array<{ pos: [number, number, number]; rot: number }> = [
-    { pos: [-9.8, 0, -5], rot: Math.PI / 2 },
-    { pos: [-9.8, 0, 5], rot: Math.PI / 2 },
-    { pos: [9.8, 0, -5], rot: -Math.PI / 2 },
-    { pos: [9.8, 0, 5], rot: -Math.PI / 2 },
-  ]
-
   const lamps: Array<[number, number, number]> = [
     [-10.6, 0, -12],
     [-10.6, 0, 12],
@@ -662,28 +736,6 @@ function CampusProps() {
 
   return (
     <group>
-      {/* Cute wooden park benches beside the pond */}
-      {benches.map((b, idx) => (
-        <group key={idx} position={b.pos} rotation={[0, b.rot, 0]}>
-          <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
-            <boxGeometry args={[2.1, 0.12, 0.56]} />
-            <meshStandardMaterial color="#d29c6e" roughness={0.85} flatShading />
-          </mesh>
-          <mesh position={[0, 0.78, -0.22]} rotation={[0.18, 0, 0]} castShadow>
-            <boxGeometry args={[2.1, 0.42, 0.1]} />
-            <meshStandardMaterial color="#c99162" roughness={0.85} flatShading />
-          </mesh>
-          <mesh position={[-0.78, 0.22, 0]} castShadow>
-            <boxGeometry args={[0.14, 0.44, 0.44]} />
-            <meshStandardMaterial color="#6e7f72" roughness={0.7} />
-          </mesh>
-          <mesh position={[0.78, 0.22, 0]} castShadow>
-            <boxGeometry args={[0.14, 0.44, 0.44]} />
-            <meshStandardMaterial color="#6e7f72" roughness={0.7} />
-          </mesh>
-        </group>
-      ))}
-
       {/* Pastel street lamps */}
       {lamps.map((pos, idx) => (
         <group key={idx} position={pos}>
@@ -722,26 +774,67 @@ function CampusProps() {
 }
 
 function PlayerCharacter() {
-  const { camera } = useThree()
+  const { camera, gl } = useThree()
   const playerRef = useRef<THREE.Group>(null)
   const bodyBounceRef = useRef<THREE.Group>(null)
-  const leftLegRef = useRef<THREE.Mesh>(null)
-  const rightLegRef = useRef<THREE.Mesh>(null)
-  const leftArmRef = useRef<THREE.Mesh>(null)
-  const rightArmRef = useRef<THREE.Mesh>(null)
+  const leftLegRef = useRef<THREE.Group>(null)
+  const rightLegRef = useRef<THREE.Group>(null)
+  const leftArmRef = useRef<THREE.Group>(null)
+  const rightArmRef = useRef<THREE.Group>(null)
 
   const keysRef = useRef<Record<string, boolean>>({})
   const targetRotationY = useRef<number>(Math.PI)
   const walkPhaseRef = useRef<number>(0)
+  const emoteTimeRef = useRef<number>(0)
+  const camYawRef = useRef<number>(0.15)
+  const camPitchRef = useRef<number>(0.46)
+  const camDistRef = useRef<number>(12.4)
+  const dragRef = useRef<{ active: boolean; pointerId: number; lastX: number; lastY: number }>({
+    active: false,
+    pointerId: -1,
+    lastX: 0,
+    lastY: 0,
+  })
   const moveVec = useMemo(() => new THREE.Vector3(), [])
   const desiredCamPos = useMemo(() => new THREE.Vector3(), [])
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
+
+  const [playerName, setPlayerName] = useState(localPlayerState.name)
+  const [avatar, setAvatar] = useState<AvatarConfig>(localPlayerState.avatar)
+  const [bubbleText, setBubbleText] = useState('')
+
+  useEffect(() => {
+    let timer: number | null = null
+    const syncUi = () => {
+      setPlayerName(localPlayerState.name)
+      setAvatar(localPlayerState.avatar)
+      const { chatText, chatTimestamp } = localPlayerState
+      if (chatText && Date.now() - chatTimestamp < 5000) {
+        setBubbleText(chatText)
+        if (timer !== null) window.clearTimeout(timer)
+        const remaining = Math.max(0, 5000 - (Date.now() - chatTimestamp))
+        timer = window.setTimeout(() => setBubbleText(''), remaining)
+      }
+    }
+    syncUi()
+    return subscribeLocalUi(syncUi)
+  }, [])
 
   // Start facing down the pink trumpet avenue with the pond on the left
   const startPos = useMemo(() => new THREE.Vector3(ROAD_CENTER_X, 0, 18), [])
 
   useEffect(() => {
+    const clearAllInputs = () => {
+      keysRef.current = {}
+      setVirtualMoveInput(0, 0)
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        clearAllInputs()
+        return
+      }
       const code = e.code
       if (
         code === 'KeyW' ||
@@ -764,19 +857,83 @@ function PlayerCharacter() {
       keysRef.current[e.code] = false
     }
 
-    const onBlur = () => {
-      keysRef.current = {}
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        clearAllInputs()
+      }
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) clearAllInputs()
     }
 
     window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', onBlur)
+    // Capture-phase keyup guarantees release even when inputs stop event propagation
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('blur', clearAllInputs)
+    window.addEventListener('focusin', onFocusIn)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', clearAllInputs)
+      window.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
+
+  // Right-click drag (mouse) or 1-finger drag (touch/iPad) to orbit camera + wheel zoom
+  useEffect(() => {
+    const dom = gl.domElement
+    dom.style.touchAction = 'none'
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault()
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      // Desktop mouse: right-click only. Touch / iPad / pen: normal 1-finger drag.
+      if (e.pointerType === 'mouse' && e.button !== 2) return
+      dragRef.current = { active: true, pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY }
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      const d = dragRef.current
+      if (!d.active || e.pointerId !== d.pointerId) return
+      const dx = e.clientX - d.lastX
+      const dy = e.clientY - d.lastY
+      d.lastX = e.clientX
+      d.lastY = e.clientY
+      camYawRef.current -= dx * 0.0032
+      camPitchRef.current = THREE.MathUtils.clamp(camPitchRef.current + dy * 0.0028, 0.16, 1.15)
+    }
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerId === dragRef.current.pointerId) {
+        dragRef.current.active = false
+      }
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      camDistRef.current = THREE.MathUtils.clamp(camDistRef.current + e.deltaY * 0.01, 6.5, 22)
+    }
+
+    dom.addEventListener('contextmenu', onContextMenu)
+    dom.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerUp)
+    dom.addEventListener('wheel', onWheel, { passive: true })
+    return () => {
+      dom.removeEventListener('contextmenu', onContextMenu)
+      dom.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
+      dom.removeEventListener('wheel', onWheel)
+    }
+  }, [gl])
 
   // Set initial camera placement cleanly behind the player
   useEffect(() => {
@@ -789,15 +946,43 @@ function PlayerCharacter() {
     if (!player) return
     const dt = Math.min(delta, 0.05)
 
+    const activeEl = document.activeElement as HTMLElement | null
+    const typing = Boolean(activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'))
+    if (typing) {
+      keysRef.current = {}
+    }
+
     const keys = keysRef.current
-    const moveZ = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0)
-    const moveX = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0)
+    const keyMoveZ = typing ? 0 : (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0)
+    const keyMoveX = typing ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0)
+    const moveZ = keyMoveZ !== 0 ? keyMoveZ : virtualMoveInput.z
+    const moveX = keyMoveX !== 0 ? keyMoveX : virtualMoveInput.x
     const isMoving = moveX !== 0 || moveZ !== 0
     const isRunning = Boolean(keys.ShiftLeft || keys.ShiftRight)
     const speed = isRunning ? 10.5 : 6.4
 
+    if (pendingSeatTarget) {
+      player.position.set(pendingSeatTarget.x, pendingSeatTarget.y, pendingSeatTarget.z)
+      targetRotationY.current = pendingSeatTarget.rotationY
+      player.rotation.y = pendingSeatTarget.rotationY
+      setPendingSeatTarget(null)
+    }
+
     if (isMoving) {
-      moveVec.set(moveX, 0, moveZ).normalize()
+      if (localPlayerState.emote !== 'idle') {
+        setLocalEmote('idle')
+      }
+      if (player.position.y > 0.001) {
+        player.position.y = THREE.MathUtils.lerp(player.position.y, 0, Math.min(1, dt * 16))
+      } else {
+        player.position.y = 0
+      }
+      const yaw = camYawRef.current
+      const fwdX = -Math.sin(yaw)
+      const fwdZ = -Math.cos(yaw)
+      const rightX = Math.cos(yaw)
+      const rightZ = -Math.sin(yaw)
+      moveVec.set(rightX * moveX - fwdX * moveZ, 0, rightZ * moveX - fwdZ * moveZ).normalize()
       const nextX = THREE.MathUtils.clamp(player.position.x + moveVec.x * speed * dt, -WORLD_LIMIT_X, WORLD_LIMIT_X)
       const nextZ = THREE.MathUtils.clamp(player.position.z + moveVec.z * speed * dt, -WORLD_LIMIT_Z, WORLD_LIMIT_Z)
 
@@ -822,8 +1007,10 @@ function PlayerCharacter() {
 
       targetRotationY.current = Math.atan2(moveVec.x, moveVec.z)
       walkPhaseRef.current += dt * (isRunning ? 14 : 9.5)
+      emoteTimeRef.current = 0
     } else {
       walkPhaseRef.current = 0
+      emoteTimeRef.current += dt
     }
 
     // Smooth shortest-angle character rotation
@@ -832,25 +1019,72 @@ function PlayerCharacter() {
     while (angleDiff < -Math.PI) angleDiff += Math.PI * 2
     player.rotation.y += angleDiff * Math.min(1, dt * 12)
 
-    // Simple cute boxy walk cycle animation
-    const swing = isMoving ? Math.sin(walkPhaseRef.current) * 0.65 : 0
-    const bob = isMoving ? Math.abs(Math.sin(walkPhaseRef.current)) * 0.1 : 0
+    // Walk / Emote animation
+    const t = emoteTimeRef.current
+    const emote = localPlayerState.emote
+    let bob = 0
+    let bodyRotZ = 0
+    let leftLegX = 0
+    let rightLegX = 0
+    let leftArmX = 0
+    let rightArmX = 0
+    let leftArmZ = 0
+    let rightArmZ = 0
+
+    if (isMoving) {
+      const swing = Math.sin(walkPhaseRef.current) * 0.65
+      bob = Math.abs(Math.sin(walkPhaseRef.current)) * 0.1
+      leftLegX = swing
+      rightLegX = -swing
+      leftArmX = -swing * 0.85
+      rightArmX = swing * 0.85
+    } else if (emote === 'wave') {
+      rightArmX = -0.2
+      rightArmZ = 2.55 + Math.sin(t * 9) * 0.35
+      bob = Math.sin(t * 4) * 0.03
+    } else if (emote === 'dance') {
+      bob = Math.abs(Math.sin(t * 7)) * 0.18
+      bodyRotZ = Math.sin(t * 3.5) * 0.12
+      leftArmX = -0.25
+      rightArmX = -0.25
+      leftArmZ = -2.2 + Math.sin(t * 7) * 0.5
+      rightArmZ = 2.2 - Math.sin(t * 7) * 0.5
+      leftLegX = Math.sin(t * 7) * 0.25
+      rightLegX = -Math.sin(t * 7) * 0.25
+    } else if (emote === 'sit') {
+      bob = -0.28
+      leftLegX = -Math.PI / 2.2
+      rightLegX = -Math.PI / 2.2
+      leftArmX = -0.25
+      rightArmX = -0.25
+    }
 
     if (bodyBounceRef.current) {
       bodyBounceRef.current.position.y = THREE.MathUtils.lerp(bodyBounceRef.current.position.y, bob, dt * 14)
+      bodyBounceRef.current.rotation.z = THREE.MathUtils.lerp(bodyBounceRef.current.rotation.z, bodyRotZ, dt * 14)
     }
     if (leftLegRef.current && rightLegRef.current && leftArmRef.current && rightArmRef.current) {
-      leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, swing, dt * 14)
-      rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -swing, dt * 14)
-      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, -swing * 0.85, dt * 14)
-      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, swing * 0.85, dt * 14)
+      leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, leftLegX, dt * 14)
+      rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, rightLegX, dt * 14)
+      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, leftArmX, dt * 14)
+      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, rightArmX, dt * 14)
+      leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, leftArmZ, dt * 14)
+      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rightArmZ, dt * 14)
     }
 
-    // Smooth third-person follow camera trailing behind the player
-    desiredCamPos.set(player.position.x + 1.6, player.position.y + 6.4, player.position.z + 10.6)
-    camera.position.lerp(desiredCamPos, Math.min(1, dt * 5.2))
+    // Smooth orbit third-person follow camera around the player
+    const yaw = camYawRef.current
+    const pitch = camPitchRef.current
+    const dist = camDistRef.current
+    const cosPitch = Math.cos(pitch)
+    desiredCamPos.set(
+      player.position.x + Math.sin(yaw) * cosPitch * dist,
+      player.position.y + 1.35 + Math.sin(pitch) * dist,
+      player.position.z + Math.cos(yaw) * cosPitch * dist,
+    )
+    camera.position.lerp(desiredCamPos, Math.min(1, dt * 8))
 
-    lookTarget.set(player.position.x, player.position.y + 1.35, player.position.z - 1.2)
+    lookTarget.set(player.position.x, player.position.y + 1.35, player.position.z)
     camera.lookAt(lookTarget)
 
     updateLocalPlayerState(
@@ -864,69 +1098,75 @@ function PlayerCharacter() {
 
   return (
     <group ref={playerRef} position={[startPos.x, startPos.y, startPos.z]} rotation={[0, Math.PI, 0]}>
-      <group ref={bodyBounceRef}>
-        {/* Legs */}
-        <mesh ref={leftLegRef} position={[-0.2, 0.32, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.64, 0.28]} />
-          <meshStandardMaterial color="#4e5e6e" roughness={0.85} flatShading />
-        </mesh>
-        <mesh ref={rightLegRef} position={[0.2, 0.32, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.64, 0.28]} />
-          <meshStandardMaterial color="#4e5e6e" roughness={0.85} flatShading />
-        </mesh>
+      <AvatarMesh
+        avatar={avatar}
+        bodyBounceRef={bodyBounceRef}
+        leftLegRef={leftLegRef}
+        rightLegRef={rightLegRef}
+        leftArmRef={leftArmRef}
+        rightArmRef={rightArmRef}
+      />
 
-        {/* Torso (cute cream shirt with KU pastel-green tie accent) */}
-        <mesh position={[0, 0.96, 0]} castShadow receiveShadow>
-          <boxGeometry args={[0.74, 0.72, 0.44]} />
-          <meshStandardMaterial color="#fdfaf4" roughness={0.85} flatShading />
-        </mesh>
-        <mesh position={[0, 0.96, 0.23]}>
-          <boxGeometry args={[0.12, 0.42, 0.04]} />
-          <meshStandardMaterial color="#4c8c64" roughness={0.8} flatShading />
-        </mesh>
+      {/* Name Tag */}
+      <Html position={[0, 2.52, 0]} center distanceFactor={10} occlude={false} zIndexRange={[100, 0]}>
+        <div
+          style={{
+            display: 'inline-block',
+            padding: '2px 10px',
+            borderRadius: 999,
+            background: 'rgba(255, 255, 255, 0.92)',
+            color: '#059669',
+            fontSize: 12,
+            fontWeight: 700,
+            whiteSpace: 'nowrap',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
+            pointerEvents: 'none',
+          }}
+        >
+          {playerName || 'ผู้เล่น'}
+        </div>
+      </Html>
 
-        {/* Cute pastel backpack on the back (visible from follow camera!) */}
-        <mesh position={[0, 0.98, -0.31]} castShadow>
-          <boxGeometry args={[0.52, 0.52, 0.22]} />
-          <meshStandardMaterial color="#f09bb6" roughness={0.85} flatShading />
-        </mesh>
-
-        {/* Arms */}
-        <mesh ref={leftArmRef} position={[-0.5, 0.96, 0]} castShadow>
-          <boxGeometry args={[0.22, 0.62, 0.24]} />
-          <meshStandardMaterial color="#fdfaf4" roughness={0.85} flatShading />
-        </mesh>
-        <mesh ref={rightArmRef} position={[0.5, 0.96, 0]} castShadow>
-          <boxGeometry args={[0.22, 0.62, 0.24]} />
-          <meshStandardMaterial color="#fdfaf4" roughness={0.85} flatShading />
-        </mesh>
-
-        {/* Boxy head */}
-        <mesh position={[0, 1.66, 0]} castShadow receiveShadow>
-          <boxGeometry args={[0.64, 0.62, 0.62]} />
-          <meshStandardMaterial color="#ffdfc4" roughness={0.82} flatShading />
-        </mesh>
-
-        {/* Cozy dark-brown hair cap */}
-        <mesh position={[0, 1.92, -0.02]} castShadow>
-          <boxGeometry args={[0.68, 0.24, 0.66]} />
-          <meshStandardMaterial color="#47362e" roughness={0.9} flatShading />
-        </mesh>
-        <mesh position={[0, 1.72, -0.28]}>
-          <boxGeometry args={[0.66, 0.34, 0.14]} />
-          <meshStandardMaterial color="#47362e" roughness={0.9} flatShading />
-        </mesh>
-
-        {/* Tiny eyes on the front face */}
-        <mesh position={[-0.14, 1.64, 0.32]}>
-          <boxGeometry args={[0.07, 0.09, 0.03]} />
-          <meshStandardMaterial color="#2f2622" roughness={0.6} />
-        </mesh>
-        <mesh position={[0.14, 1.64, 0.32]}>
-          <boxGeometry args={[0.07, 0.09, 0.03]} />
-          <meshStandardMaterial color="#2f2622" roughness={0.6} />
-        </mesh>
-      </group>
+      {/* Speech Bubble */}
+      {bubbleText && (
+        <Html position={[0, 3.15, 0]} center distanceFactor={10}>
+          <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 180 }}>
+            <div
+              style={{
+                width: 'max-content',
+                maxWidth: 180,
+                padding: '6px 12px',
+                borderRadius: 12,
+                background: 'rgba(255, 255, 255, 0.96)',
+                border: '1px solid rgba(5, 150, 105, 0.25)',
+                color: '#1f2937',
+                fontSize: 12,
+                fontWeight: 500,
+                lineHeight: 1.35,
+                textAlign: 'center',
+                whiteSpace: 'normal',
+                overflowWrap: 'anywhere',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.14)',
+              }}
+            >
+              {bubbleText}
+            </div>
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                bottom: -5,
+                width: 8,
+                height: 8,
+                background: 'rgba(255, 255, 255, 0.96)',
+                borderRight: '1px solid rgba(5, 150, 105, 0.25)',
+                borderBottom: '1px solid rgba(5, 150, 105, 0.25)',
+                transform: 'translateX(-50%) rotate(45deg)',
+              }}
+            />
+          </div>
+        </Html>
+      )}
     </group>
   )
 }
@@ -942,6 +1182,8 @@ function SceneContent() {
       <PinkTrumpetAvenue />
       <FallingPetals />
       <CampusProps />
+      <InteractableChairs />
+      <ParkAttractions />
       <PlayerCharacter />
       <RemotePlayers />
     </>
@@ -971,10 +1213,13 @@ export default function App() {
         </span>
       </div>
 
-      <Canvas shadows camera={{ fov: 46, near: 0.1, far: 180 }}>
+      <Canvas shadows dpr={[1, 1.5]} camera={{ fov: 46, near: 0.1, far: 180 }}>
         <SceneContent />
       </Canvas>
 
+      <MobileControls />
+      <BottomHud />
+      <WardrobeModal />
       <VoiceChat />
     </div>
   )

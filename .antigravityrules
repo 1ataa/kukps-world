@@ -1,6 +1,7 @@
-# Rules for kukps-world
-- Ignore node_modules, dist, .git, package-lock.json.
-- Never rewrite an entire file if only a small part changes; edit only the target lines/functions.
-- Keep components modular inside `src/components/` instead of bloating `src/App.tsx`.
-- For 3D performance: avoid setState inside useFrame, use low-poly geometries, keep dpr={[1, 1.5]}.
-- Answer briefly. No long explanations unless asked.
+# Token Optimization & Strict Context Rules
+1. Always read `PROJECT_MAP.md` first (if it exists) before scanning directories or opening multiple files.
+2. NEVER re-read files you have already read in this session unless they were modified outside your edits.
+3. Read ONLY the specific files directly related to the task. Do NOT scan `node_modules`, `dist`, `.git`, lock files, or unrelated components.
+4. When modifying code, output/apply ONLY minimal targeted diffs/patches. Never rewrite an entire file if only a small section changes.
+5. Keep responses concise: state what you changed and which files were touched. Skip long explanations unless asked.
+6. After adding, removing, or significantly changing files, update `PROJECT_MAP.md` briefly with the new file paths and exported roles.

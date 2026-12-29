@@ -1,11 +1,12 @@
-import { memo, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant } from '@livekit/components-react'
-import { Mic, MicOff, Phone, PhoneOff } from 'lucide-react'
-import { PlayerSyncBridge } from '../hooks/usePlayerSync'
+import { Mic, MicOff, RefreshCw } from 'lucide-react'
+import { PlayerSyncBridge, setLocalName } from '../hooks/usePlayerSync'
 
 const ROOM_NAME = 'kukps-main'
 const LIVEKIT_URL = import.meta.env.VITE_LIVEKIT_URL?.trim() ?? ''
 const TOKEN_URL = import.meta.env.VITE_LIVEKIT_TOKEN_URL?.trim() ?? ''
+const NAME_STORAGE_KEY = 'kukps-player-name'
 const ROOM_OPTIONS = {
   audioCaptureDefaults: {
     echoCancellation: true,
@@ -14,11 +15,17 @@ const ROOM_OPTIONS = {
   },
 }
 
-interface RoomControlsProps {
-  onLeave: () => void
+function getInitialName(): string {
+  try {
+    const saved = window.localStorage.getItem(NAME_STORAGE_KEY)?.trim()
+    if (saved) return saved
+  } catch {
+    // Ignore storage errors
+  }
+  return `player-${Math.random().toString(36).slice(2, 6)}`
 }
 
-function RoomControls({ onLeave }: RoomControlsProps) {
+function MicToggleButton() {
   const { localParticipant, isMicrophoneEnabled } = useLocalParticipant()
   const [busy, setBusy] = useState(false)
 
@@ -33,88 +40,54 @@ function RoomControls({ onLeave }: RoomControlsProps) {
   }
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <button
-        type="button"
-        onClick={onLeave}
-        title={`ออกจากห้องเสียง ${ROOM_NAME}`}
-        style={{
-          height: 40,
-          padding: '0 14px',
-          borderRadius: 999,
-          border: '1px solid rgba(239, 68, 68, 0.35)',
-          background: 'rgba(254, 242, 242, 0.9)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
-          color: '#b91c1c',
-          fontSize: 12,
-          fontWeight: 600,
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          cursor: 'pointer',
-          boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
-        }}
-      >
-        <PhoneOff size={15} />
-        ออก ({ROOM_NAME})
-      </button>
-
-      <button
-        type="button"
-        onClick={() => void toggleMic()}
-        disabled={busy}
-        aria-label={isMicrophoneEnabled ? 'ปิดไมโครโฟน' : 'เปิดไมโครโฟน'}
-        title={isMicrophoneEnabled ? 'ไมค์เปิดอยู่ (คลิกเพื่อปิด)' : 'ไมค์ปิดอยู่ (คลิกเพื่อเปิด)'}
-        style={{
-          width: 48,
-          height: 48,
-          borderRadius: '50%',
-          border: `2px solid ${isMicrophoneEnabled ? '#22c55e' : 'rgba(255, 255, 255, 0.85)'}`,
-          background: isMicrophoneEnabled ? 'rgba(240, 253, 244, 0.9)' : 'rgba(255, 251, 245, 0.84)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
-          color: isMicrophoneEnabled ? '#15803d' : '#526056',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: busy ? 'wait' : 'pointer',
-          boxShadow: isMicrophoneEnabled
-            ? '0 0 0 4px rgba(34, 197, 94, 0.25), 0 6px 20px rgba(34, 197, 94, 0.3)'
-            : '0 6px 20px rgba(74, 110, 128, 0.16)',
-          transition: 'all 140ms ease',
-        }}
-      >
-        {isMicrophoneEnabled ? <Mic size={20} /> : <MicOff size={20} />}
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={() => void toggleMic()}
+      disabled={busy}
+      aria-label={isMicrophoneEnabled ? 'ปิดไมโครโฟน' : 'เปิดไมโครโฟน'}
+      title={isMicrophoneEnabled ? 'ไมค์เปิดอยู่ (คลิกเพื่อปิด)' : 'ไมค์ปิดอยู่ (คลิกเพื่อเปิด)'}
+      style={{
+        width: 40,
+        height: 40,
+        borderRadius: '50%',
+        border: `2px solid ${isMicrophoneEnabled ? '#22c55e' : 'rgba(255, 255, 255, 0.9)'}`,
+        background: isMicrophoneEnabled ? 'rgba(240, 253, 244, 0.94)' : 'rgba(255, 251, 245, 0.88)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        color: isMicrophoneEnabled ? '#15803d' : '#526056',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: busy ? 'wait' : 'pointer',
+        boxShadow: isMicrophoneEnabled
+          ? '0 0 0 3px rgba(34, 197, 94, 0.25), 0 4px 14px rgba(34, 197, 94, 0.28)'
+          : '0 6px 20px rgba(74, 110, 128, 0.14)',
+        transition: 'all 140ms ease',
+      }}
+    >
+      {isMicrophoneEnabled ? <Mic size={18} /> : <MicOff size={18} />}
+    </button>
   )
 }
 
 function VoiceChat() {
-  const [connected, setConnected] = useState(false)
-  const [joining, setJoining] = useState(false)
-  const [displayName, setDisplayName] = useState('')
+  const [displayName, setDisplayName] = useState<string>(() => getInitialName())
   const [token, setToken] = useState('')
+  const [connected, setConnected] = useState(false)
+  const [connecting, setConnecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const identityRef = useRef<string>(displayName)
 
-  const handleJoin = async () => {
-    if (joining) return
+  const connectRoom = useCallback(async () => {
     setError(null)
-
-    if (!LIVEKIT_URL) {
-      setError('ไม่พบค่า VITE_LIVEKIT_URL ใน .env')
-      return
-    }
-    if (!TOKEN_URL) {
-      setError('ไม่พบค่า VITE_LIVEKIT_TOKEN_URL ใน .env')
+    if (!LIVEKIT_URL || !TOKEN_URL) {
+      setError('ไม่พบค่า LiveKit ใน .env')
       return
     }
 
-    const identity =
-      displayName.trim() || `player-${Math.random().toString(36).slice(2, 8)}`
-
-    setJoining(true)
+    const identity = identityRef.current.trim() || getInitialName()
+    setLocalName(identity)
+    setConnecting(true)
     try {
       const res = await fetch(TOKEN_URL, {
         method: 'POST',
@@ -123,49 +96,45 @@ function VoiceChat() {
       })
       const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string }
       if (!res.ok || !data.token) {
-        throw new Error(data.error || 'ขอ Token ไม่สำเร็จ')
+        throw new Error(data.error || 'เชื่อมต่อห้องไม่สำเร็จ')
       }
       setToken(data.token)
       setConnected(true)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'เชื่อมต่อห้องเสียงไม่สำเร็จ')
+      setError(err instanceof Error ? err.message : 'เชื่อมต่อห้องไม่สำเร็จ')
     } finally {
-      setJoining(false)
+      setConnecting(false)
+    }
+  }, [])
+
+  // Auto-connect immediately so everyone sees & hears each other right on load
+  useEffect(() => {
+    setLocalName(identityRef.current)
+    void connectRoom()
+  }, [connectRoom])
+
+  const handleNameChange = (value: string) => {
+    setDisplayName(value)
+    setLocalName(value)
+    try {
+      window.localStorage.setItem(NAME_STORAGE_KEY, value.trim())
+    } catch {
+      // Ignore storage errors
     }
   }
 
-  const handleLeave = () => {
-    setConnected(false)
-    setToken('')
-  }
-
-  const stopKeyPropagation = (e: React.KeyboardEvent) => {
-    e.stopPropagation()
-  }
-
   return (
-    <div
-      style={{
-        position: 'fixed',
-        bottom: 16,
-        right: 16,
-        zIndex: 20,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-end',
-        gap: 8,
-      }}
-    >
+    <div className="voice-hud">
       {error && (
         <div
           style={{
-            padding: '5px 10px',
+            padding: '4px 10px',
             borderRadius: 10,
             background: 'rgba(254, 242, 242, 0.94)',
             border: '1px solid #fecaca',
             color: '#b91c1c',
             fontSize: 11,
-            maxWidth: 240,
+            maxWidth: 220,
             boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
           }}
         >
@@ -173,82 +142,77 @@ function VoiceChat() {
         </div>
       )}
 
-      {connected && token && LIVEKIT_URL ? (
-        <LiveKitRoom
-          serverUrl={LIVEKIT_URL}
-          token={token}
-          connect={connected}
-          audio={false}
-          video={false}
-          options={ROOM_OPTIONS}
-          onDisconnected={handleLeave}
-          onError={(err) => {
-            setError(err.message || 'เชื่อมต่อ LiveKit ไม่สำเร็จ')
-            setConnected(false)
-            setToken('')
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <input
+          type="text"
+          value={displayName}
+          onChange={(e) => handleNameChange(e.target.value)}
+          placeholder="ชื่อเล่น"
+          aria-label="ชื่อเล่น"
+          style={{
+            width: 'clamp(92px, 24vw, 128px)',
+            height: 36,
+            padding: '0 12px',
+            borderRadius: 999,
+            border: '1px solid rgba(255, 255, 255, 0.9)',
+            background: 'rgba(255, 251, 245, 0.88)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            color: '#3f4d44',
+            fontSize: 12,
+            outline: 'none',
+            boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
           }}
-          style={{ display: 'contents' }}
-        >
-          <RoomAudioRenderer />
-          <PlayerSyncBridge />
-          <RoomControls onLeave={handleLeave} />
-        </LiveKitRoom>
-      ) : (
-        <div
-          onKeyDown={stopKeyPropagation}
-          onKeyUp={stopKeyPropagation}
-          style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-        >
-          <input
-            type="text"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="ชื่อเล่น"
-            aria-label="ชื่อเล่น"
-            style={{
-              width: 132,
-              height: 40,
-              padding: '0 12px',
-              borderRadius: 999,
-              border: '1px solid rgba(255, 255, 255, 0.9)',
-              background: 'rgba(255, 251, 245, 0.88)',
-              backdropFilter: 'blur(8px)',
-              WebkitBackdropFilter: 'blur(8px)',
-              color: '#3f4d44',
-              fontSize: 12,
-              outline: 'none',
-              boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
-            }}
-          />
+        />
 
+        {connected && token && LIVEKIT_URL ? (
+          <LiveKitRoom
+            serverUrl={LIVEKIT_URL}
+            token={token}
+            connect={connected}
+            audio={false}
+            video={false}
+            options={ROOM_OPTIONS}
+            onDisconnected={() => {
+              setConnected(false)
+              setToken('')
+            }}
+            onError={(err) => {
+              setError(err.message || 'เชื่อมต่อ LiveKit ไม่สำเร็จ')
+              setConnected(false)
+              setToken('')
+            }}
+            style={{ display: 'contents' }}
+          >
+            <RoomAudioRenderer />
+            <PlayerSyncBridge />
+            <MicToggleButton />
+          </LiveKitRoom>
+        ) : (
           <button
             type="button"
-            onClick={() => void handleJoin()}
-            disabled={joining}
-            title={`เข้าห้องเสียง ${ROOM_NAME}`}
+            onClick={() => void connectRoom()}
+            disabled={connecting}
+            title="เชื่อมต่อห้องใหม่"
+            aria-label="เชื่อมต่อห้องใหม่"
             style={{
-              height: 40,
-              padding: '0 14px',
-              borderRadius: 999,
-              border: '1px solid rgba(76, 140, 100, 0.4)',
-              background: 'rgba(240, 253, 244, 0.88)',
-              backdropFilter: 'blur(8px)',
-              WebkitBackdropFilter: 'blur(8px)',
-              color: '#2f5b42',
-              fontSize: 12,
-              fontWeight: 600,
+              width: 38,
+              height: 38,
+              borderRadius: '50%',
+              border: '1px solid rgba(16, 185, 129, 0.45)',
+              background: 'rgba(240, 253, 244, 0.9)',
+              color: '#047857',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
-              cursor: joining ? 'wait' : 'pointer',
+              justifyContent: 'center',
+              cursor: connecting ? 'wait' : 'pointer',
               boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
             }}
           >
-            <Phone size={15} />
-            {joining ? 'กำลังเข้า...' : 'เข้าห้องเสียง'}
+            <RefreshCw size={16} />
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

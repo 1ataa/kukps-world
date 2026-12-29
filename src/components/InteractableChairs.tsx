@@ -1,0 +1,160 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { Html } from '@react-three/drei'
+import {
+  localPlayerState,
+  setLocalEmote,
+  setPendingSeatTarget,
+} from '../hooks/usePlayerSync'
+
+interface BenchSpot {
+  id: string
+  pos: [number, number, number]
+  rotY: number
+}
+
+interface SeatSpot {
+  id: string
+  benchId: string
+  x: number
+  y: number
+  z: number
+  rotY: number
+}
+
+const BENCHES: BenchSpot[] = [
+  { id: 'b1', pos: [-9.8, 0, -5], rotY: Math.PI / 2 },
+  { id: 'b2', pos: [-9.8, 0, 5], rotY: Math.PI / 2 },
+  { id: 'b3', pos: [9.8, 0, -5], rotY: -Math.PI / 2 },
+  { id: 'b4', pos: [9.8, 0, 5], rotY: -Math.PI / 2 },
+]
+
+const INTERACT_DISTANCE = 2.4
+
+export default function InteractableChairs() {
+  const [nearestBenchId, setNearestBenchId] = useState<string | null>(null)
+  const nearestSeatRef = useRef<SeatSpot | null>(null)
+  const nearestBenchRef = useRef<string | null>(null)
+
+  const seats = useMemo<SeatSpot[]>(() => {
+    const list: SeatSpot[] = []
+    for (const bench of BENCHES) {
+      const cos = Math.cos(bench.rotY)
+      const sin = Math.sin(bench.rotY)
+      // Two cozy seats along each bench length (local X = -0.52 and +0.52)
+      for (const side of [-0.52, 0.52]) {
+        const wx = bench.pos[0] + side * cos
+        const wz = bench.pos[2] - side * sin
+        list.push({
+          id: `${bench.id}-${side > 0 ? 'r' : 'l'}`,
+          benchId: bench.id,
+          x: wx,
+          y: 0.14,
+          z: wz,
+          rotY: bench.rotY,
+        })
+      }
+    }
+    return list
+  }, [])
+
+  useFrame(() => {
+    let closestSeat: SeatSpot | null = null
+    let bestDist = INTERACT_DISTANCE
+
+    for (const seat of seats) {
+      const dx = localPlayerState.x - seat.x
+      const dz = localPlayerState.z - seat.z
+      const dist = Math.sqrt(dx * dx + dz * dz)
+      if (dist < bestDist) {
+        bestDist = dist
+        closestSeat = seat
+      }
+    }
+
+    nearestSeatRef.current = closestSeat
+    const nextBenchId = closestSeat ? closestSeat.benchId : null
+    if (nextBenchId !== nearestBenchRef.current) {
+      nearestBenchRef.current = nextBenchId
+      setNearestBenchId(nextBenchId)
+    }
+  })
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (e.code !== 'KeyE') return
+
+      const seat = nearestSeatRef.current
+      if (!seat) return
+
+      if (localPlayerState.emote === 'sit') {
+        setLocalEmote('idle')
+        setPendingSeatTarget(null)
+        return
+      }
+
+      setPendingSeatTarget({
+        x: seat.x,
+        y: seat.y,
+        z: seat.z,
+        rotationY: seat.rotY,
+      })
+      setLocalEmote('sit')
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  return (
+    <group>
+      {BENCHES.map((bench) => {
+        const isNear = nearestBenchId === bench.id
+        return (
+          <group key={bench.id} position={bench.pos} rotation={[0, bench.rotY, 0]}>
+            <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
+              <boxGeometry args={[2.1, 0.12, 0.56]} />
+              <meshStandardMaterial color="#d29c6e" roughness={0.85} flatShading />
+            </mesh>
+            <mesh position={[0, 0.78, -0.22]} rotation={[0.18, 0, 0]} castShadow>
+              <boxGeometry args={[2.1, 0.42, 0.1]} />
+              <meshStandardMaterial color="#c99162" roughness={0.85} flatShading />
+            </mesh>
+            <mesh position={[-0.78, 0.22, 0]} castShadow>
+              <boxGeometry args={[0.14, 0.44, 0.44]} />
+              <meshStandardMaterial color="#6e7f72" roughness={0.7} />
+            </mesh>
+            <mesh position={[0.78, 0.22, 0]} castShadow>
+              <boxGeometry args={[0.14, 0.44, 0.44]} />
+              <meshStandardMaterial color="#6e7f72" roughness={0.7} />
+            </mesh>
+
+            {isNear && (
+              <Html position={[0, 1.45, 0]} center distanceFactor={10}>
+                <div
+                  style={{
+                    width: 'max-content',
+                    padding: '3px 10px',
+                    borderRadius: 999,
+                    background: 'rgba(255, 255, 255, 0.92)',
+                    border: '1px solid rgba(5, 150, 105, 0.35)',
+                    color: '#059669',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  [E] {localPlayerState.emote === 'sit' ? 'ลุก' : 'นั่ง'}
+                </div>
+              </Html>
+            )}
+          </group>
+        )
+      })}
+    </group>
+  )
+}

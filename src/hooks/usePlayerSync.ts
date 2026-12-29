@@ -2,17 +2,58 @@ import { useEffect } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
 import { RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
 
+export type PlayerEmote = 'idle' | 'wave' | 'dance' | 'sit'
+export type HairStyle = 'short' | 'bob' | 'spiky' | 'bun' | 'bald'
+export type HatStyle = 'none' | 'cap' | 'beanie' | 'bucket' | 'crown'
+export type GlassesStyle = 'none' | 'round' | 'sunglasses' | 'square'
+
+export interface AvatarConfig {
+  skin: string
+  hairColor: string
+  hairStyle: HairStyle
+  shirt: string
+  pants: string
+  shoes: string
+  bag: string
+  hat: HatStyle
+  glasses: GlassesStyle
+}
+
+export const DEFAULT_AVATAR: AvatarConfig = {
+  skin: '#ffdfc4',
+  hairColor: '#47362e',
+  hairStyle: 'short',
+  shirt: '#fdfaf4',
+  pants: '#4e5e6e',
+  shoes: '#3f3a36',
+  bag: '#f09bb6',
+  hat: 'none',
+  glasses: 'none',
+}
+
 export interface LocalPlayerTransform {
   x: number
   y: number
   z: number
   rotationY: number
   isMoving: boolean
+  name: string
+  emote: PlayerEmote
+  avatar: AvatarConfig
+  chatText: string
+  chatTimestamp: number
 }
 
 export interface RemotePlayerState extends LocalPlayerTransform {
   identity: string
   lastSeen: number
+}
+
+export interface SeatTarget {
+  x: number
+  y: number
+  z: number
+  rotationY: number
 }
 
 interface PositionPacket {
@@ -22,6 +63,16 @@ interface PositionPacket {
   z: number
   r: number
   m: boolean
+  n: string
+  e: PlayerEmote
+  a?: AvatarConfig
+}
+
+interface ChatPacket {
+  type: 'chat'
+  id: string
+  text: string
+  timestamp: number
 }
 
 const SYNC_INTERVAL_MS = 80
@@ -39,21 +90,71 @@ export const localPlayerState: LocalPlayerTransform = {
   z: 18,
   rotationY: Math.PI,
   isMoving: false,
+  name: 'ผู้เล่น',
+  emote: 'idle',
+  avatar: { ...DEFAULT_AVATAR },
+  chatText: '',
+  chatTimestamp: 0,
+}
+
+// Pending seat teleport consumed by PlayerCharacter inside useFrame
+export let pendingSeatTarget: SeatTarget | null = null
+export function setPendingSeatTarget(target: SeatTarget | null) {
+  pendingSeatTarget = target
+}
+
+// Virtual touch controls read inside useFrame without triggering re-renders
+export const virtualMoveInput = { x: 0, z: 0 }
+export function setVirtualMoveInput(x: number, z: number) {
+  virtualMoveInput.x = x
+  virtualMoveInput.z = z
 }
 
 export const remotePlayersMap = new Map<string, RemotePlayerState>()
 
-type RosterListener = () => void
-const rosterListeners = new Set<RosterListener>()
+type Listener = () => void
+const rosterListeners = new Set<Listener>()
+const localUiListeners = new Set<Listener>()
+const remoteChatListeners = new Map<string, Set<Listener>>()
+
+let sendChatFn: ((text: string) => void) | null = null
 
 function notifyRosterListeners() {
   rosterListeners.forEach((listener) => listener())
 }
 
-export function subscribeRemoteRoster(listener: RosterListener): () => void {
+function notifyLocalUiListeners() {
+  localUiListeners.forEach((listener) => listener())
+}
+
+function notifyRemoteChatListeners(identity: string) {
+  remoteChatListeners.get(identity)?.forEach((listener) => listener())
+}
+
+export function subscribeRemoteRoster(listener: Listener): () => void {
   rosterListeners.add(listener)
   return () => {
     rosterListeners.delete(listener)
+  }
+}
+
+export function subscribeLocalUi(listener: Listener): () => void {
+  localUiListeners.add(listener)
+  return () => {
+    localUiListeners.delete(listener)
+  }
+}
+
+export function subscribeRemoteChat(identity: string, listener: Listener): () => void {
+  let set = remoteChatListeners.get(identity)
+  if (!set) {
+    set = new Set()
+    remoteChatListeners.set(identity, set)
+  }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set && set.size === 0) remoteChatListeners.delete(identity)
   }
 }
 
@@ -75,6 +176,34 @@ export function updateLocalPlayerState(
   localPlayerState.isMoving = isMoving
 }
 
+export function setLocalName(name: string) {
+  const cleaned = name.trim() || 'ผู้เล่น'
+  if (localPlayerState.name === cleaned) return
+  localPlayerState.name = cleaned
+  notifyLocalUiListeners()
+}
+
+export function setLocalEmote(emote: PlayerEmote) {
+  if (localPlayerState.emote === emote) return
+  localPlayerState.emote = emote
+  notifyLocalUiListeners()
+}
+
+export function setLocalAvatar(partial: Partial<AvatarConfig>) {
+  localPlayerState.avatar = { ...localPlayerState.avatar, ...partial }
+  notifyLocalUiListeners()
+}
+
+export function sendLocalChat(text: string) {
+  const cleaned = text.trim()
+  if (!cleaned) return
+  const timestamp = Date.now()
+  localPlayerState.chatText = cleaned
+  localPlayerState.chatTimestamp = timestamp
+  notifyLocalUiListeners()
+  sendChatFn?.(cleaned)
+}
+
 function calcProximityVolume(dist: number): number {
   if (dist <= PROXIMITY_MIN_DIST) return 1
   if (dist >= PROXIMITY_MAX_DIST) return 0
@@ -82,8 +211,12 @@ function calcProximityVolume(dist: number): number {
   return t * t
 }
 
+function isValidEmote(value: unknown): value is PlayerEmote {
+  return value === 'idle' || value === 'wave' || value === 'dance' || value === 'sit'
+}
+
 /**
- * Syncs local player position/rotation over LiveKit DataChannel
+ * Syncs local player position/rotation/name/emote and chat messages over LiveKit DataChannel
  * and applies distance-based proximity volume to remote audio tracks.
  * Must be rendered inside <LiveKitRoom>.
  */
@@ -98,14 +231,59 @@ export function usePlayerSync() {
     let lastSentZ = NaN
     let lastSentR = NaN
     let lastSentMoving = false
+    let lastSentName = ''
+    let lastSentEmote: PlayerEmote = 'idle'
+    let lastSentAvatarJson = ''
     let lastSentAt = 0
+
+    sendChatFn = (text: string) => {
+      const packet: ChatPacket = {
+        type: 'chat',
+        id: room.localParticipant.identity,
+        text,
+        timestamp: Date.now(),
+      }
+      const bytes = encoder.encode(JSON.stringify(packet))
+      room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
+    }
 
     const handleDataReceived = (payload: Uint8Array, participant?: { identity: string }) => {
       const identity = participant?.identity
       if (!identity || identity === room.localParticipant.identity) return
 
       try {
-        const raw = JSON.parse(decoder.decode(payload)) as Partial<PositionPacket>
+        const raw = JSON.parse(decoder.decode(payload)) as Partial<Omit<PositionPacket, 'type'>> &
+          Partial<Omit<ChatPacket, 'type'>> & { type?: string }
+
+        if (raw.type === 'chat' && typeof raw.text === 'string') {
+          const senderId = typeof raw.id === 'string' && raw.id ? raw.id : identity
+          const existing = remotePlayersMap.get(senderId)
+          const timestamp = typeof raw.timestamp === 'number' ? raw.timestamp : Date.now()
+          if (existing) {
+            existing.chatText = raw.text
+            existing.chatTimestamp = timestamp
+            existing.lastSeen = Date.now()
+          } else {
+            remotePlayersMap.set(senderId, {
+              identity: senderId,
+              x: 0,
+              y: 0,
+              z: 0,
+              rotationY: 0,
+              isMoving: false,
+              name: senderId,
+              emote: 'idle',
+              avatar: { ...DEFAULT_AVATAR },
+              chatText: raw.text,
+              chatTimestamp: timestamp,
+              lastSeen: Date.now(),
+            })
+            notifyRosterListeners()
+          }
+          notifyRemoteChatListeners(senderId)
+          return
+        }
+
         if (
           raw.type !== 'pos' ||
           typeof raw.x !== 'number' ||
@@ -116,7 +294,15 @@ export function usePlayerSync() {
           return
         }
 
-        const existed = remotePlayersMap.has(identity)
+        const existing = remotePlayersMap.get(identity)
+        const name = typeof raw.n === 'string' && raw.n.trim() ? raw.n.trim() : existing?.name || identity
+        const emote: PlayerEmote = isValidEmote(raw.e) ? raw.e : 'idle'
+        const avatar: AvatarConfig = raw.a
+          ? { ...DEFAULT_AVATAR, ...raw.a }
+          : existing?.avatar ?? { ...DEFAULT_AVATAR }
+        const avatarChanged =
+          Boolean(existing) && JSON.stringify(existing?.avatar) !== JSON.stringify(avatar)
+
         remotePlayersMap.set(identity, {
           identity,
           x: raw.x,
@@ -124,14 +310,21 @@ export function usePlayerSync() {
           z: raw.z,
           rotationY: raw.r,
           isMoving: Boolean(raw.m),
+          name,
+          emote,
+          avatar,
+          chatText: existing?.chatText ?? '',
+          chatTimestamp: existing?.chatTimestamp ?? 0,
           lastSeen: Date.now(),
         })
 
-        if (!existed) {
+        if (!existing) {
           notifyRosterListeners()
+        } else if (existing.name !== name || avatarChanged) {
+          notifyRemoteChatListeners(identity)
         }
       } catch {
-        // Ignore non-position packets
+        // Ignore invalid packets
       }
     }
 
@@ -150,14 +343,18 @@ export function usePlayerSync() {
       const dy = localPlayerState.y - lastSentY
       const dz = localPlayerState.z - lastSentZ
       const dr = localPlayerState.rotationY - lastSentR
-      const moved =
+      const avatarJson = JSON.stringify(localPlayerState.avatar)
+      const changed =
         Math.abs(dx) > 0.015 ||
         Math.abs(dy) > 0.015 ||
         Math.abs(dz) > 0.015 ||
         Math.abs(dr) > 0.02 ||
-        localPlayerState.isMoving !== lastSentMoving
+        localPlayerState.isMoving !== lastSentMoving ||
+        localPlayerState.name !== lastSentName ||
+        localPlayerState.emote !== lastSentEmote ||
+        avatarJson !== lastSentAvatarJson
 
-      if (moved || now - lastSentAt > HEARTBEAT_MS) {
+      if (changed || now - lastSentAt > HEARTBEAT_MS) {
         const packet: PositionPacket = {
           type: 'pos',
           x: Math.round(localPlayerState.x * 100) / 100,
@@ -165,6 +362,9 @@ export function usePlayerSync() {
           z: Math.round(localPlayerState.z * 100) / 100,
           r: Math.round(localPlayerState.rotationY * 100) / 100,
           m: localPlayerState.isMoving,
+          n: localPlayerState.name,
+          e: localPlayerState.emote,
+          a: localPlayerState.avatar,
         }
         const bytes = encoder.encode(JSON.stringify(packet))
         room.localParticipant.publishData(bytes, { reliable: false }).catch(() => {})
@@ -174,6 +374,9 @@ export function usePlayerSync() {
         lastSentZ = localPlayerState.z
         lastSentR = localPlayerState.rotationY
         lastSentMoving = localPlayerState.isMoving
+        lastSentName = localPlayerState.name
+        lastSentEmote = localPlayerState.emote
+        lastSentAvatarJson = avatarJson
         lastSentAt = now
       }
 
@@ -197,6 +400,7 @@ export function usePlayerSync() {
     }, SYNC_INTERVAL_MS)
 
     return () => {
+      sendChatFn = null
       window.clearInterval(timerId)
       room.off(RoomEvent.DataReceived, handleDataReceived)
       room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)

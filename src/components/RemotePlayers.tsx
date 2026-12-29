@@ -1,36 +1,54 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import {
+  DEFAULT_AVATAR,
   getRemotePlayerIds,
   remotePlayersMap,
+  subscribeRemoteChat,
   subscribeRemoteRoster,
+  type AvatarConfig,
 } from '../hooks/usePlayerSync'
+import AvatarMesh from './AvatarMesh'
 
-const BACKPACK_PALETTE = ['#89b8e6', '#f4b96c', '#9cd198', '#c6a4e8', '#f09bb6']
-
-function hashIdentity(id: string): number {
-  let hash = 0
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash * 31 + id.charCodeAt(i)) | 0
-  }
-  return Math.abs(hash)
-}
+const CHAT_VISIBLE_MS = 5000
 
 function RemotePlayerAvatar({ identity }: { identity: string }) {
   const groupRef = useRef<THREE.Group>(null)
   const bodyBounceRef = useRef<THREE.Group>(null)
-  const leftLegRef = useRef<THREE.Mesh>(null)
-  const rightLegRef = useRef<THREE.Mesh>(null)
-  const leftArmRef = useRef<THREE.Mesh>(null)
-  const rightArmRef = useRef<THREE.Mesh>(null)
+  const leftLegRef = useRef<THREE.Group>(null)
+  const rightLegRef = useRef<THREE.Group>(null)
+  const leftArmRef = useRef<THREE.Group>(null)
+  const rightArmRef = useRef<THREE.Group>(null)
   const walkPhaseRef = useRef(0)
+  const emoteTimeRef = useRef(0)
+
+  const [displayName, setDisplayName] = useState(
+    () => remotePlayersMap.get(identity)?.name || identity,
+  )
+  const [avatar, setAvatar] = useState<AvatarConfig>(
+    () => remotePlayersMap.get(identity)?.avatar ?? { ...DEFAULT_AVATAR },
+  )
+  const [bubbleText, setBubbleText] = useState<string>('')
 
   const targetPos = useMemo(() => new THREE.Vector3(), [])
-  const backpackColor = useMemo(
-    () => BACKPACK_PALETTE[hashIdentity(identity) % BACKPACK_PALETTE.length],
-    [identity],
-  )
+
+  useEffect(() => {
+    let timer: number | null = null
+    return subscribeRemoteChat(identity, () => {
+      const data = remotePlayersMap.get(identity)
+      if (!data) return
+      setDisplayName(data.name || identity)
+      setAvatar(data.avatar ?? { ...DEFAULT_AVATAR })
+      if (data.chatText && Date.now() - data.chatTimestamp < CHAT_VISIBLE_MS) {
+        setBubbleText(data.chatText)
+        if (timer !== null) window.clearTimeout(timer)
+        const remaining = Math.max(0, CHAT_VISIBLE_MS - (Date.now() - data.chatTimestamp))
+        timer = window.setTimeout(() => setBubbleText(''), remaining)
+      }
+    })
+  }, [identity])
 
   useFrame((_, delta) => {
     const group = groupRef.current
@@ -46,23 +64,64 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     while (angleDiff < -Math.PI) angleDiff += Math.PI * 2
     group.rotation.y += angleDiff * Math.min(1, dt * 10)
 
+    const emote = data.emote
     if (data.isMoving) {
       walkPhaseRef.current += dt * 9.5
+      emoteTimeRef.current = 0
     } else {
       walkPhaseRef.current = 0
+      emoteTimeRef.current += dt
     }
 
-    const swing = data.isMoving ? Math.sin(walkPhaseRef.current) * 0.65 : 0
-    const bob = data.isMoving ? Math.abs(Math.sin(walkPhaseRef.current)) * 0.1 : 0
+    const t = emoteTimeRef.current
+    let bob = 0
+    let bodyRotZ = 0
+    let leftLegX = 0
+    let rightLegX = 0
+    let leftArmX = 0
+    let rightArmX = 0
+    let rightArmZ = 0
+    let leftArmZ = 0
+
+    if (data.isMoving) {
+      const swing = Math.sin(walkPhaseRef.current) * 0.65
+      bob = Math.abs(Math.sin(walkPhaseRef.current)) * 0.1
+      leftLegX = swing
+      rightLegX = -swing
+      leftArmX = -swing * 0.85
+      rightArmX = swing * 0.85
+    } else if (emote === 'wave') {
+      rightArmX = -0.2
+      rightArmZ = 2.55 + Math.sin(t * 9) * 0.35
+      bob = Math.sin(t * 4) * 0.03
+    } else if (emote === 'dance') {
+      bob = Math.abs(Math.sin(t * 7)) * 0.18
+      bodyRotZ = Math.sin(t * 3.5) * 0.12
+      leftArmX = -0.25
+      rightArmX = -0.25
+      leftArmZ = -2.2 + Math.sin(t * 7) * 0.5
+      rightArmZ = 2.2 - Math.sin(t * 7) * 0.5
+      leftLegX = Math.sin(t * 7) * 0.25
+      rightLegX = -Math.sin(t * 7) * 0.25
+    } else if (emote === 'sit') {
+      bob = -0.28
+      leftLegX = -Math.PI / 2.2
+      rightLegX = -Math.PI / 2.2
+      leftArmX = -0.25
+      rightArmX = -0.25
+    }
 
     if (bodyBounceRef.current) {
       bodyBounceRef.current.position.y = THREE.MathUtils.lerp(bodyBounceRef.current.position.y, bob, dt * 14)
+      bodyBounceRef.current.rotation.z = THREE.MathUtils.lerp(bodyBounceRef.current.rotation.z, bodyRotZ, dt * 14)
     }
     if (leftLegRef.current && rightLegRef.current && leftArmRef.current && rightArmRef.current) {
-      leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, swing, dt * 14)
-      rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -swing, dt * 14)
-      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, -swing * 0.85, dt * 14)
-      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, swing * 0.85, dt * 14)
+      leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, leftLegX, dt * 14)
+      rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, rightLegX, dt * 14)
+      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, leftArmX, dt * 14)
+      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, rightArmX, dt * 14)
+      leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, leftArmZ, dt * 14)
+      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rightArmZ, dt * 14)
     }
   })
 
@@ -72,61 +131,75 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
   return (
     <group ref={groupRef} position={startPos} rotation={[0, startRotY, 0]}>
-      <group ref={bodyBounceRef}>
-        <mesh ref={leftLegRef} position={[-0.2, 0.32, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.64, 0.28]} />
-          <meshStandardMaterial color="#4e5e6e" roughness={0.85} flatShading />
-        </mesh>
-        <mesh ref={rightLegRef} position={[0.2, 0.32, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.64, 0.28]} />
-          <meshStandardMaterial color="#4e5e6e" roughness={0.85} flatShading />
-        </mesh>
+      <AvatarMesh
+        avatar={avatar}
+        bodyBounceRef={bodyBounceRef}
+        leftLegRef={leftLegRef}
+        rightLegRef={rightLegRef}
+        leftArmRef={leftArmRef}
+        rightArmRef={rightArmRef}
+      />
 
-        <mesh position={[0, 0.96, 0]} castShadow receiveShadow>
-          <boxGeometry args={[0.74, 0.72, 0.44]} />
-          <meshStandardMaterial color="#fdfaf4" roughness={0.85} flatShading />
-        </mesh>
-        <mesh position={[0, 0.96, 0.23]}>
-          <boxGeometry args={[0.12, 0.42, 0.04]} />
-          <meshStandardMaterial color="#4c8c64" roughness={0.8} flatShading />
-        </mesh>
+      {/* Name Tag */}
+      <Html position={[0, 2.52, 0]} center distanceFactor={10} occlude={false} zIndexRange={[100, 0]}>
+        <div
+          style={{
+            display: 'inline-block',
+            padding: '2px 10px',
+            borderRadius: 999,
+            background: 'rgba(255, 255, 255, 0.92)',
+            color: '#059669',
+            fontSize: 12,
+            fontWeight: 700,
+            whiteSpace: 'nowrap',
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
+            pointerEvents: 'none',
+          }}
+        >
+          {displayName || identity}
+        </div>
+      </Html>
 
-        <mesh position={[0, 0.98, -0.31]} castShadow>
-          <boxGeometry args={[0.52, 0.52, 0.22]} />
-          <meshStandardMaterial color={backpackColor} roughness={0.85} flatShading />
-        </mesh>
-
-        <mesh ref={leftArmRef} position={[-0.5, 0.96, 0]} castShadow>
-          <boxGeometry args={[0.22, 0.62, 0.24]} />
-          <meshStandardMaterial color="#fdfaf4" roughness={0.85} flatShading />
-        </mesh>
-        <mesh ref={rightArmRef} position={[0.5, 0.96, 0]} castShadow>
-          <boxGeometry args={[0.22, 0.62, 0.24]} />
-          <meshStandardMaterial color="#fdfaf4" roughness={0.85} flatShading />
-        </mesh>
-
-        <mesh position={[0, 1.66, 0]} castShadow receiveShadow>
-          <boxGeometry args={[0.64, 0.62, 0.62]} />
-          <meshStandardMaterial color="#ffdfc4" roughness={0.82} flatShading />
-        </mesh>
-        <mesh position={[0, 1.92, -0.02]} castShadow>
-          <boxGeometry args={[0.68, 0.24, 0.66]} />
-          <meshStandardMaterial color="#47362e" roughness={0.9} flatShading />
-        </mesh>
-        <mesh position={[0, 1.72, -0.28]}>
-          <boxGeometry args={[0.66, 0.34, 0.14]} />
-          <meshStandardMaterial color="#47362e" roughness={0.9} flatShading />
-        </mesh>
-
-        <mesh position={[-0.14, 1.64, 0.32]}>
-          <boxGeometry args={[0.07, 0.09, 0.03]} />
-          <meshStandardMaterial color="#2f2622" roughness={0.6} />
-        </mesh>
-        <mesh position={[0.14, 1.64, 0.32]}>
-          <boxGeometry args={[0.07, 0.09, 0.03]} />
-          <meshStandardMaterial color="#2f2622" roughness={0.6} />
-        </mesh>
-      </group>
+      {/* Speech Bubble */}
+      {bubbleText && (
+        <Html position={[0, 3.15, 0]} center distanceFactor={10}>
+          <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 180 }}>
+            <div
+              style={{
+                width: 'max-content',
+                maxWidth: 180,
+                padding: '6px 12px',
+                borderRadius: 12,
+                background: 'rgba(255, 255, 255, 0.96)',
+                border: '1px solid rgba(5, 150, 105, 0.25)',
+                color: '#1f2937',
+                fontSize: 12,
+                fontWeight: 500,
+                lineHeight: 1.35,
+                textAlign: 'center',
+                whiteSpace: 'normal',
+                overflowWrap: 'anywhere',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.14)',
+              }}
+            >
+              {bubbleText}
+            </div>
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                bottom: -5,
+                width: 8,
+                height: 8,
+                background: 'rgba(255, 255, 255, 0.96)',
+                borderRight: '1px solid rgba(5, 150, 105, 0.25)',
+                borderBottom: '1px solid rgba(5, 150, 105, 0.25)',
+                transform: 'translateX(-50%) rotate(45deg)',
+              }}
+            />
+          </div>
+        </Html>
+      )}
     </group>
   )
 }
