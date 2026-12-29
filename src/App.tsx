@@ -882,12 +882,20 @@ function PlayerCharacter() {
       if (document.hidden) clearAllInputs()
     }
 
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      e.preventDefault()
+      clearAllInputs()
+    }
+
     window.addEventListener('keydown', onKeyDown)
     // Capture-phase keyup guarantees release even when inputs stop event propagation
     window.addEventListener('keyup', onKeyUp, true)
     window.addEventListener('blur', clearAllInputs)
     window.addEventListener('pagehide', clearAllInputs)
     window.addEventListener('focusin', onFocusIn)
+    window.addEventListener('contextmenu', onContextMenu)
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
@@ -895,6 +903,7 @@ function PlayerCharacter() {
       window.removeEventListener('blur', clearAllInputs)
       window.removeEventListener('pagehide', clearAllInputs)
       window.removeEventListener('focusin', onFocusIn)
+      window.removeEventListener('contextmenu', onContextMenu)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
@@ -913,10 +922,6 @@ function PlayerCharacter() {
       const a = iter.next().value!
       const b = iter.next().value!
       return Math.hypot(b.x - a.x, b.y - a.y)
-    }
-
-    const onContextMenu = (e: MouseEvent) => {
-      e.preventDefault()
     }
 
     const onPointerDown = (e: PointerEvent) => {
@@ -972,14 +977,12 @@ function PlayerCharacter() {
       camDistRef.current = THREE.MathUtils.clamp(camDistRef.current + e.deltaY * 0.01, 5.5, 24)
     }
 
-    dom.addEventListener('contextmenu', onContextMenu)
     dom.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('pointercancel', onPointerUp)
     dom.addEventListener('wheel', onWheel, { passive: true })
     return () => {
-      dom.removeEventListener('contextmenu', onContextMenu)
       dom.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
