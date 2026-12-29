@@ -143,36 +143,37 @@ export default function WardrobeModal() {
 
   return (
     <div className="wardrobe-hud">
-      {!open ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          style={{
-            height: 36,
-            padding: '0 12px',
-            borderRadius: 999,
-            border: '1px solid rgba(16, 185, 129, 0.45)',
-            background: 'rgba(255, 255, 255, 0.86)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            color: '#047857',
-            fontSize: 12,
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            cursor: 'pointer',
-            boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
-          }}
-        >
-          <Shirt size={15} />
-          แต่งตัว
-        </button>
-      ) : (
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        style={{
+          height: 36,
+          padding: '0 12px',
+          borderRadius: 999,
+          border: open ? '1.5px solid #dc2626' : '1px solid rgba(16, 185, 129, 0.45)',
+          background: open ? 'rgba(254, 242, 242, 0.94)' : 'rgba(255, 255, 255, 0.86)',
+          backdropFilter: 'blur(8px)',
+          WebkitBackdropFilter: 'blur(8px)',
+          color: open ? '#b91c1c' : '#047857',
+          fontSize: 12,
+          fontWeight: 700,
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          cursor: 'pointer',
+          boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
+        }}
+      >
+        {open ? <X size={15} /> : <Shirt size={15} />}
+        {open ? 'ปิดแต่งตัว' : 'แต่งตัว'}
+      </button>
+
+      {open && (
         <div
           style={{
+            marginTop: 8,
             width: 'min(264px, calc(100vw - 24px))',
-            maxHeight: '62vh',
+            maxHeight: '58vh',
             overflowY: 'auto',
             padding: 12,
             borderRadius: 16,
@@ -188,48 +189,27 @@ export default function WardrobeModal() {
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: '#065f46' }}>แต่งตัวละคร</span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                onClick={randomize}
-                title="สุ่มชุด"
-                style={{
-                  padding: '3px 8px',
-                  borderRadius: 999,
-                  border: '1px solid rgba(16,185,129,0.4)',
-                  background: '#ecfdf5',
-                  color: '#047857',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  cursor: 'pointer',
-                }}
-              >
-                <Shuffle size={12} />
-                สุ่ม
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="ปิด"
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: '50%',
-                  border: 'none',
-                  background: 'rgba(0,0,0,0.06)',
-                  color: '#374151',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                <X size={14} />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={randomize}
+              title="สุ่มชุด"
+              style={{
+                padding: '3px 8px',
+                borderRadius: 999,
+                border: '1px solid rgba(16,185,129,0.4)',
+                background: '#ecfdf5',
+                color: '#047857',
+                fontSize: 11,
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                cursor: 'pointer',
+              }}
+            >
+              <Shuffle size={12} />
+              สุ่ม
+            </button>
           </div>
 
           <div>

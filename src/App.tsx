@@ -802,6 +802,13 @@ function PlayerCharacter() {
   const [playerName, setPlayerName] = useState(localPlayerState.name)
   const [avatar, setAvatar] = useState<AvatarConfig>(localPlayerState.avatar)
   const [bubbleText, setBubbleText] = useState('')
+  const [htmlReady, setHtmlReady] = useState(false)
+
+  // Defer local <Html> portal mount slightly to avoid React 19 + drei initial mount race
+  useEffect(() => {
+    const id = window.setTimeout(() => setHtmlReady(true), 120)
+    return () => window.clearTimeout(id)
+  }, [])
 
   useEffect(() => {
     let timer: number | null = null
@@ -883,22 +890,53 @@ function PlayerCharacter() {
     }
   }, [])
 
-  // Right-click drag (mouse) or 1-finger drag (touch/iPad) to orbit camera + wheel zoom
+  // Right-click drag (mouse) or 1-finger drag (touch/iPad) to orbit camera + pinch/wheel zoom
   useEffect(() => {
     const dom = gl.domElement
     dom.style.touchAction = 'none'
+
+    const activePointers = new Map<number, { x: number; y: number }>()
+    let lastPinchDist: number | null = null
+
+    const getPinchDist = (): number | null => {
+      if (activePointers.size < 2) return null
+      const iter = activePointers.values()
+      const a = iter.next().value!
+      const b = iter.next().value!
+      return Math.hypot(b.x - a.x, b.y - a.y)
+    }
 
     const onContextMenu = (e: MouseEvent) => {
       e.preventDefault()
     }
 
     const onPointerDown = (e: PointerEvent) => {
-      // Desktop mouse: right-click only. Touch / iPad / pen: normal 1-finger drag.
+      // Desktop mouse: right-click only. Touch / iPad / pen: 1-finger orbit, 2-finger pinch zoom.
       if (e.pointerType === 'mouse' && e.button !== 2) return
-      dragRef.current = { active: true, pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY }
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (activePointers.size === 1) {
+        dragRef.current = { active: true, pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY }
+        lastPinchDist = null
+      } else if (activePointers.size === 2) {
+        dragRef.current.active = false
+        lastPinchDist = getPinchDist()
+      }
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      if (!activePointers.has(e.pointerId)) return
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (activePointers.size >= 2) {
+        const dist = getPinchDist()
+        if (dist !== null && lastPinchDist !== null) {
+          const deltaDist = dist - lastPinchDist
+          camDistRef.current = THREE.MathUtils.clamp(camDistRef.current - deltaDist * 0.035, 5.5, 24)
+        }
+        lastPinchDist = dist
+        return
+      }
+
       const d = dragRef.current
       if (!d.active || e.pointerId !== d.pointerId) return
       const dx = e.clientX - d.lastX
@@ -910,13 +948,19 @@ function PlayerCharacter() {
     }
 
     const onPointerUp = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId)
+      if (activePointers.size < 2) lastPinchDist = null
       if (e.pointerId === dragRef.current.pointerId) {
         dragRef.current.active = false
+      }
+      if (activePointers.size === 1) {
+        const [remainingId, pos] = activePointers.entries().next().value!
+        dragRef.current = { active: true, pointerId: remainingId, lastX: pos.x, lastY: pos.y }
       }
     }
 
     const onWheel = (e: WheelEvent) => {
-      camDistRef.current = THREE.MathUtils.clamp(camDistRef.current + e.deltaY * 0.01, 6.5, 22)
+      camDistRef.current = THREE.MathUtils.clamp(camDistRef.current + e.deltaY * 0.01, 5.5, 24)
     }
 
     dom.addEventListener('contextmenu', onContextMenu)
@@ -1108,27 +1152,29 @@ function PlayerCharacter() {
       />
 
       {/* Name Tag */}
-      <Html position={[0, 2.52, 0]} center distanceFactor={10} occlude={false} zIndexRange={[100, 0]}>
-        <div
-          style={{
-            display: 'inline-block',
-            padding: '2px 10px',
-            borderRadius: 999,
-            background: 'rgba(255, 255, 255, 0.92)',
-            color: '#059669',
-            fontSize: 12,
-            fontWeight: 700,
-            whiteSpace: 'nowrap',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
-            pointerEvents: 'none',
-          }}
-        >
-          {playerName || 'ผู้เล่น'}
-        </div>
-      </Html>
+      {htmlReady && (
+        <Html position={[0, 2.52, 0]} center distanceFactor={10} occlude={false} zIndexRange={[100, 0]}>
+          <div
+            style={{
+              display: 'inline-block',
+              padding: '2px 10px',
+              borderRadius: 999,
+              background: 'rgba(255, 255, 255, 0.92)',
+              color: '#059669',
+              fontSize: 12,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
+              pointerEvents: 'none',
+            }}
+          >
+            {playerName || 'ผู้เล่น'}
+          </div>
+        </Html>
+      )}
 
       {/* Speech Bubble */}
-      {bubbleText && (
+      {htmlReady && bubbleText && (
         <Html position={[0, 3.15, 0]} center distanceFactor={10}>
           <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 180 }}>
             <div
