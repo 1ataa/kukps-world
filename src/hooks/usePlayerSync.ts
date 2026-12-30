@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
 import { ConnectionState, RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
+import type * as THREE from 'three'
 import { appSettings, subscribeAppSettings } from './useAppSettings'
 import { economyState, subscribeEconomy } from './useGameEconomy'
 
@@ -231,6 +232,8 @@ export interface LocalPlayerTransform {
 export interface RemotePlayerState extends LocalPlayerTransform {
   identity: string
   lastSeen: number
+  vx?: number
+  vz?: number
 }
 
 export interface SeatTarget {
@@ -374,6 +377,20 @@ export interface SmoothedPlayerTransform {
 
 // Shared mutable smoothed transforms updated every frame (no useFrame priority > 0)
 export const smoothedPlayerTransforms = new Map<string, SmoothedPlayerTransform>()
+
+// Live Three.js root Group refs for remote players so Follower's single useFrame
+// can update Leader + Follower + Camera in one deterministic order (zero 1-frame lag).
+export const remotePlayerGroupsMap = new Map<string, THREE.Group>()
+
+export const heldLeaderPoseRef = {
+  id: '',
+  x: 0,
+  y: 0,
+  z: 0,
+  yaw: 0,
+  speed: 0,
+  initialized: false,
+}
 
 export function getHandHoldFollowerPos(
   leaderX: number,
@@ -1198,16 +1215,21 @@ export function usePlayerSync() {
       const isFishing = Boolean(localPlayerState.isFishing)
       const heldItemId = localPlayerState.heldItemId ?? null
       const showOffAt = localPlayerState.showOffAt ?? null
+      const isFollowerLocked =
+        Boolean(holdingWithId) && holdingRole === 'follower'
+      const posMoved =
+        !isFollowerLocked &&
+        (Math.abs(dx) > 0.015 ||
+          Math.abs(dy) > 0.015 ||
+          Math.abs(dz) > 0.015 ||
+          Math.abs(dr) > 0.02)
       const changed =
         force ||
         avatarChanged ||
         profileDue ||
         onlineDue ||
         holdingChanged ||
-        Math.abs(dx) > 0.015 ||
-        Math.abs(dy) > 0.015 ||
-        Math.abs(dz) > 0.015 ||
-        Math.abs(dr) > 0.02 ||
+        posMoved ||
         localPlayerState.isMoving !== lastSentMoving ||
         localPlayerState.name !== lastSentName ||
         localPlayerState.emote !== lastSentEmote ||
@@ -1532,6 +1554,26 @@ export function usePlayerSync() {
               : existing?.holdingRole ?? null
         const avatarChanged = Boolean(existing && raw.a) && !isSameAvatar(existing!.avatar, avatar)
 
+        const nowRecv = Date.now()
+        let vx = 0
+        let vz = 0
+        if (existing && Boolean(raw.m)) {
+          const dtSec = (nowRecv - existing.lastSeen) * 0.001
+          if (dtSec > 0.02 && dtSec < 0.4) {
+            const rawVx = (raw.x - existing.x) / dtSec
+            const rawVz = (raw.z - existing.z) / dtSec
+            const mag = Math.hypot(rawVx, rawVz)
+            const maxSpeed = 11
+            if (mag > maxSpeed) {
+              vx = (rawVx / mag) * maxSpeed
+              vz = (rawVz / mag) * maxSpeed
+            } else {
+              vx = rawVx
+              vz = rawVz
+            }
+          }
+        }
+
         remotePlayersMap.set(identity, {
           identity,
           x: raw.x,
@@ -1557,7 +1599,9 @@ export function usePlayerSync() {
           bio,
           holdingWithId,
           holdingRole,
-          lastSeen: Date.now(),
+          lastSeen: nowRecv,
+          vx,
+          vz,
         })
 
         // Auto-release hand-holding if our partner sat/rode or stopped holding with us
@@ -1625,6 +1669,11 @@ export function usePlayerSync() {
 
     const handleParticipantDisconnected = (participant: { identity: string }) => {
       smoothedPlayerTransforms.delete(participant.identity)
+      remotePlayerGroupsMap.delete(participant.identity)
+      if (heldLeaderPoseRef.id === participant.identity) {
+        heldLeaderPoseRef.id = ''
+        heldLeaderPoseRef.initialized = false
+      }
       if (localPlayerState.holdingWithId === participant.identity) {
         stopHandHolding(false)
       }

@@ -53,8 +53,10 @@ import {
   clearLocalOccupancy,
   getHandHoldFollowerPos,
   getLocalIdentity,
+  heldLeaderPoseRef,
   localPlayerState,
   pendingSeatTarget,
+  remotePlayerGroupsMap,
   remotePlayersMap,
   setLocalEmote,
   setPendingSeatTarget,
@@ -1018,35 +1020,95 @@ function PlayerCharacter() {
 
     const prevLocalX = player.position.x
     const prevLocalZ = player.position.z
+    let followerLockedThisFrame = false
 
     if (isFollowerHolding && localPlayerState.holdingWithId) {
       const leaderId = localPlayerState.holdingWithId
-      const smoothedLeader = smoothedPlayerTransforms.get(leaderId)
       const rawLeader = remotePlayersMap.get(leaderId)
-      const leader = smoothedLeader ?? (rawLeader ? {
-        x: rawLeader.x,
-        y: rawLeader.y,
-        z: rawLeader.z,
-        rotationY: rawLeader.rotationY,
-        speed: rawLeader.isMoving ? 6.4 : 0,
-      } : null)
+      const leaderGroup = remotePlayerGroupsMap.get(leaderId)
 
-      if (leader) {
+      if (rawLeader) {
         if (localPlayerState.emote !== 'idle') {
           setLocalEmote('idle')
         }
-        // Lead-follow kinematics: directly track Leader's smoothed transform (no network lag pull)
-        const locked = getHandHoldFollowerPos(leader.x, leader.y, leader.z, leader.rotationY)
+
+        // Step 2: Smooth Leader's pose in THIS exact tick (kPos=9, kYaw=8, clamped extrap <=0.12s)
+        if (!heldLeaderPoseRef.initialized || heldLeaderPoseRef.id !== leaderId) {
+          heldLeaderPoseRef.id = leaderId
+          heldLeaderPoseRef.x = leaderGroup ? leaderGroup.position.x : rawLeader.x
+          heldLeaderPoseRef.y = leaderGroup ? leaderGroup.position.y : rawLeader.y
+          heldLeaderPoseRef.z = leaderGroup ? leaderGroup.position.z : rawLeader.z
+          heldLeaderPoseRef.yaw = leaderGroup ? leaderGroup.rotation.y : rawLeader.rotationY
+          heldLeaderPoseRef.speed = 0
+          heldLeaderPoseRef.initialized = true
+        }
+
+        const prevLeaderX = heldLeaderPoseRef.x
+        const prevLeaderZ = heldLeaderPoseRef.z
+        const extrapDt = rawLeader.isMoving
+          ? Math.min(0.12, Math.max(0, (Date.now() - rawLeader.lastSeen) * 0.001))
+          : 0
+        const targetLX = rawLeader.x + (rawLeader.vx ?? 0) * extrapDt
+        const targetLY = rawLeader.y
+        const targetLZ = rawLeader.z + (rawLeader.vz ?? 0) * extrapDt
+
+        const ldx = targetLX - heldLeaderPoseRef.x
+        const ldy = targetLY - heldLeaderPoseRef.y
+        const ldz = targetLZ - heldLeaderPoseRef.z
+        const lDistSq = ldx * ldx + ldy * ldy + ldz * ldz
+
+        if (lDistSq > 16) {
+          heldLeaderPoseRef.x = targetLX
+          heldLeaderPoseRef.y = targetLY
+          heldLeaderPoseRef.z = targetLZ
+        } else if (lDistSq >= 0.0001) {
+          const posAlpha = 1 - Math.exp(-9 * dt)
+          heldLeaderPoseRef.x += ldx * posAlpha
+          heldLeaderPoseRef.y += ldy * posAlpha
+          heldLeaderPoseRef.z += ldz * posAlpha
+        }
+
+        const deltaYaw = Math.atan2(
+          Math.sin(rawLeader.rotationY - heldLeaderPoseRef.yaw),
+          Math.cos(rawLeader.rotationY - heldLeaderPoseRef.yaw),
+        )
+        if (Math.abs(deltaYaw) >= 0.002) {
+          heldLeaderPoseRef.yaw += deltaYaw * (1 - Math.exp(-8 * dt))
+        }
+
+        const leaderSpeed =
+          dt > 0
+            ? Math.hypot(heldLeaderPoseRef.x - prevLeaderX, heldLeaderPoseRef.z - prevLeaderZ) / dt
+            : 0
+        heldLeaderPoseRef.speed = leaderSpeed
+
+        // Apply directly to Leader's Three.js Group in this same frame
+        if (leaderGroup) {
+          leaderGroup.position.set(heldLeaderPoseRef.x, heldLeaderPoseRef.y, heldLeaderPoseRef.z)
+          leaderGroup.rotation.y = heldLeaderPoseRef.yaw
+        }
+        smoothedPlayerTransforms.set(leaderId, {
+          x: heldLeaderPoseRef.x,
+          y: heldLeaderPoseRef.y,
+          z: heldLeaderPoseRef.z,
+          rotationY: heldLeaderPoseRef.yaw,
+          speed: leaderSpeed,
+        })
+
+        // Step 3: Compute Follower directly from heldLeaderPoseRef (same tick, zero lag)
+        const locked = getHandHoldFollowerPos(
+          heldLeaderPoseRef.x,
+          heldLeaderPoseRef.y,
+          heldLeaderPoseRef.z,
+          heldLeaderPoseRef.yaw,
+        )
         const goalX = THREE.MathUtils.clamp(locked.x, -WORLD_LIMIT_X, WORLD_LIMIT_X)
         const goalZ = THREE.MathUtils.clamp(locked.z, WORLD_LIMIT_Z_MIN, WORLD_LIMIT_Z_MAX)
-        const followAlpha = 1 - Math.exp(-22 * dt)
-        player.position.x = THREE.MathUtils.lerp(player.position.x, goalX, followAlpha)
-        player.position.z = THREE.MathUtils.lerp(player.position.z, goalZ, followAlpha)
-        player.position.y = THREE.MathUtils.lerp(player.position.y, locked.y, followAlpha)
+        player.position.set(goalX, locked.y, goalZ)
+        player.rotation.y = locked.rotationY
         targetRotationY.current = locked.rotationY
+        followerLockedThisFrame = true
 
-        // Drive walk cycle from Leader's actual movement speed to avoid sliding/stuttering
-        const leaderSpeed = leader.speed
         isMoving = leaderSpeed > 0.2
         if (isMoving) {
           walkPhaseRef.current += dt * Math.min(14, Math.max(6.5, leaderSpeed * 1.55))
@@ -1056,7 +1118,12 @@ function PlayerCharacter() {
           emoteTimeRef.current += dt
         }
       }
-    } else if (isMoving) {
+    } else {
+      if (heldLeaderPoseRef.initialized) {
+        heldLeaderPoseRef.initialized = false
+        heldLeaderPoseRef.id = ''
+      }
+      if (isMoving) {
       clearLocalOccupancy()
       if (localPlayerState.emote !== 'idle') {
         setLocalEmote('idle')
@@ -1114,12 +1181,16 @@ function PlayerCharacter() {
       walkPhaseRef.current = 0
       emoteTimeRef.current += dt
     }
+    }
 
-    // Smooth shortest-angle character rotation
-    let angleDiff = targetRotationY.current - player.rotation.y
-    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2
-    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2
-    player.rotation.y += angleDiff * Math.min(1, dt * 12)
+    // Smooth shortest-angle character rotation (skip when already locked to Leader this frame)
+    if (!followerLockedThisFrame) {
+      const angleDiff = Math.atan2(
+        Math.sin(targetRotationY.current - player.rotation.y),
+        Math.cos(targetRotationY.current - player.rotation.y),
+      )
+      player.rotation.y += angleDiff * Math.min(1, dt * 12)
+    }
 
     // Walk / Emote animation
     const t = emoteTimeRef.current
@@ -1271,7 +1342,12 @@ function PlayerCharacter() {
       Math.max(0.45, rawCamY),
       player.position.z + Math.cos(yaw) * cosPitch * dist,
     )
-    camera.position.lerp(desiredCamPos, Math.min(1, dt * 8))
+    // Step 4: While locked to Leader, update camera directly (zero extra lerp phase lag)
+    if (followerLockedThisFrame) {
+      camera.position.copy(desiredCamPos)
+    } else {
+      camera.position.lerp(desiredCamPos, Math.min(1, dt * 8))
+    }
 
     lookTarget.set(player.position.x, player.position.y + lookY, player.position.z)
     camera.lookAt(lookTarget)

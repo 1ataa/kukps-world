@@ -8,7 +8,9 @@ import {
   getHandHoldFollowerPos,
   getLocalIdentity,
   getRemotePlayerIds,
+  heldLeaderPoseRef,
   localPlayerState,
+  remotePlayerGroupsMap,
   remotePlayersMap,
   setSelectedProfileId,
   smoothedPlayerTransforms,
@@ -65,6 +67,18 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
   const targetPos = useMemo(() => new THREE.Vector3(), [])
 
+  // Register live root THREE.Group ref so Follower's single deterministic useFrame
+  // can update Leader + Follower + Camera in one ordered pass without priority > 0.
+  useEffect(() => {
+    const g = groupRef.current
+    if (g) remotePlayerGroupsMap.set(identity, g)
+    return () => {
+      if (remotePlayerGroupsMap.get(identity) === g) {
+        remotePlayerGroupsMap.delete(identity)
+      }
+    }
+  }, [identity])
+
   useEffect(() => {
     const checkDist = () => {
       const data = remotePlayersMap.get(identity)
@@ -109,14 +123,20 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     const prevX = group.position.x
     const prevZ = group.position.z
 
-    // Deterministic lead-follow kinematics:
-    // While holdingRole === 'follower', ignore delayed network packets for Follower and
-    // derive Follower's pose strictly from Leader's smoothed transform on every client.
-    let targetYaw = data.rotationY
+    const isMyHeldLeader =
+      localPlayerState.holdingRole === 'follower' &&
+      localPlayerState.holdingWithId === identity
+
     let effectiveSpeed = 0
     let effectiveMoving = data.isMoving
 
-    if (data.holdingRole === 'follower' && data.holdingWithId) {
+    if (isMyHeldLeader) {
+      // Skip transform updates here — PlayerCharacter's single useFrame owns Leader + Follower + Camera
+      // in one deterministic order to eliminate 1-frame phase jitter.
+      effectiveSpeed = heldLeaderPoseRef.id === identity ? heldLeaderPoseRef.speed : 0
+      effectiveMoving = effectiveSpeed > 0.2 || data.isMoving
+    } else if (data.holdingRole === 'follower' && data.holdingWithId) {
+      // Deterministic lead-follow kinematics on Leader's screen & 3rd-player screens
       const myId = getLocalIdentity()
       const leaderIsLocal = Boolean(myId && data.holdingWithId === myId)
       const smoothedLeader = smoothedPlayerTransforms.get(data.holdingWithId)
@@ -133,41 +153,60 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
       if (leader) {
         const locked = getHandHoldFollowerPos(leader.x, leader.y, leader.z, leader.rotationY)
-        const followAlpha = 1 - Math.exp(-(leaderIsLocal ? 28 : 22) * dt)
+        const followAlpha = 1 - Math.exp(-(leaderIsLocal ? 26 : 16) * dt)
         targetPos.set(locked.x, locked.y, locked.z)
         group.position.lerp(targetPos, followAlpha)
-        targetYaw = locked.rotationY
+        const deltaYaw = Math.atan2(
+          Math.sin(locked.rotationY - group.rotation.y),
+          Math.cos(locked.rotationY - group.rotation.y),
+        )
+        if (Math.abs(deltaYaw) >= 0.002) {
+          group.rotation.y += deltaYaw * (1 - Math.exp(-10 * dt))
+        }
         effectiveSpeed = leader.speed
         effectiveMoving = effectiveSpeed > 0.2
       } else {
-        const dampAlpha = 1 - Math.exp(-14 * dt)
+        const posAlpha = 1 - Math.exp(-9 * dt)
         targetPos.set(data.x, data.y, data.z)
-        group.position.lerp(targetPos, dampAlpha)
+        group.position.lerp(targetPos, posAlpha)
         effectiveSpeed = dt > 0 ? Math.hypot(group.position.x - prevX, group.position.z - prevZ) / dt : 0
       }
     } else {
-      // Frame-rate-independent exponential smoothing for Leaders & free-roaming players
-      const dampAlpha = 1 - Math.exp(-14 * dt)
-      targetPos.set(data.x, data.y, data.z)
-      group.position.lerp(targetPos, dampAlpha)
+      // Frame-rate-independent smoothing tuned for ~12.5 Hz LiveKit packets (kPos=9, kYaw=8)
+      const dx = data.x - group.position.x
+      const dy = data.y - group.position.y
+      const dz = data.z - group.position.z
+      const distSq = dx * dx + dy * dy + dz * dz
+      if (distSq > 16) {
+        group.position.set(data.x, data.y, data.z)
+      } else if (distSq >= 0.0001) {
+        const posAlpha = 1 - Math.exp(-9 * dt)
+        group.position.x += dx * posAlpha
+        group.position.y += dy * posAlpha
+        group.position.z += dz * posAlpha
+      }
+
+      const deltaYaw = Math.atan2(
+        Math.sin(data.rotationY - group.rotation.y),
+        Math.cos(data.rotationY - group.rotation.y),
+      )
+      if (Math.abs(deltaYaw) >= 0.002) {
+        group.rotation.y += deltaYaw * (1 - Math.exp(-8 * dt))
+      }
+
       effectiveSpeed = dt > 0 ? Math.hypot(group.position.x - prevX, group.position.z - prevZ) / dt : 0
       effectiveMoving = data.isMoving || effectiveSpeed > 0.3
     }
 
-    const yawAlpha = 1 - Math.exp(-14 * dt)
-    let angleDiff = targetYaw - group.rotation.y
-    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2
-    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2
-    group.rotation.y += angleDiff * yawAlpha
-
-    // Publish this player's smoothed transform so any Follower tracks it with zero jitter
-    smoothedPlayerTransforms.set(identity, {
-      x: group.position.x,
-      y: group.position.y,
-      z: group.position.z,
-      rotationY: group.rotation.y,
-      speed: effectiveSpeed,
-    })
+    if (!isMyHeldLeader) {
+      smoothedPlayerTransforms.set(identity, {
+        x: group.position.x,
+        y: group.position.y,
+        z: group.position.z,
+        rotationY: group.rotation.y,
+        speed: effectiveSpeed,
+      })
+    }
 
     const emote = data.emote
     if (effectiveMoving) {

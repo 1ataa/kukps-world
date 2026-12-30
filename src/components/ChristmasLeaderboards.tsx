@@ -15,13 +15,15 @@ export const LEADERBOARD_ONLINE_POS: [number, number, number] = [14.6, 0, 36.4]
 export const LEADERBOARD_RICH_POS: [number, number, number] = [17.3, 0, 35.4]
 export const FLOATING_PWA_SIGN_POS: [number, number, number] = [19.9, 0, 34.2]
 
-const THAI_FONT = "'Thonburi', 'Noto Sans Thai', 'Sukhumvit Set', system-ui, sans-serif"
+const THAI_FONT = "-apple-system, 'Sukhumvit Set', 'Noto Sans Thai', 'Thonburi', system-ui, sans-serif"
+// Safety multiplier for iOS Safari CoreText Thai rendering wider than measureText()
+const THAI_WIDTH_SAFETY = 1.12
 
-// Exact fixed canvas dimensions matching planeGeometry aspect ratios (no DPR scaling)
-const LB_CANVAS_W = 1024
-const LB_CANVAS_H = 1024
-const PWA_CANVAS_W = 1024
-const PWA_CANVAS_H = 768
+// Fixed 1:1 pixel canvas dimensions matching planeGeometry aspect ratios (no DPR scaling)
+const LB_W = 1024
+const LB_H = 1024
+const PWA_W = 1024
+const PWA_H = 768
 
 interface RankEntry {
   id: string
@@ -46,6 +48,10 @@ function formatMoneyShort(amount: number): string {
   return `${n.toLocaleString()} ฿`
 }
 
+function measureSafeWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  return ctx.measureText(text).width * THAI_WIDTH_SAFETY
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -68,15 +74,32 @@ function drawRoundedRect(
 }
 
 function truncateText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
-  if (ctx.measureText(text).width <= maxW) return text
+  if (measureSafeWidth(ctx, text) <= maxW) return text
   let out = text
-  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxW) {
+  while (out.length > 1 && measureSafeWidth(ctx, `${out}...`) > maxW) {
     out = out.slice(0, -1)
   }
-  return `${out}…`
+  return `${out}...`
 }
 
-function drawWrappedLines(
+function fitFontSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  weight: number,
+  startPx: number,
+  minPx: number,
+  maxW: number,
+): number {
+  let size = startPx
+  ctx.font = `${weight} ${size}px ${THAI_FONT}`
+  while (size > minPx && measureSafeWidth(ctx, text) > maxW) {
+    size -= 2
+    ctx.font = `${weight} ${size}px ${THAI_FONT}`
+  }
+  return size
+}
+
+function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
@@ -84,22 +107,21 @@ function drawWrappedLines(
   maxWidth: number,
   lineHeight: number,
   maxLines = 2,
-) {
-  const tokens = text.split(' ')
+): number {
+  const words = text.split(' ')
   const lines: string[] = []
   let current = ''
 
-  for (const token of tokens) {
-    const candidate = current ? `${current} ${token}` : token
-    if (ctx.measureText(candidate).width <= maxWidth) {
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word
+    if (measureSafeWidth(ctx, candidate) <= maxWidth) {
       current = candidate
     } else {
       if (current) lines.push(current)
-      // If a single token is wider than maxWidth, break by character
-      if (ctx.measureText(token).width > maxWidth) {
+      if (measureSafeWidth(ctx, word) > maxWidth) {
         let chunk = ''
-        for (const ch of token) {
-          if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
+        for (const ch of word) {
+          if (measureSafeWidth(ctx, chunk + ch) > maxWidth && chunk) {
             lines.push(chunk)
             chunk = ch
           } else {
@@ -108,19 +130,21 @@ function drawWrappedLines(
         }
         current = chunk
       } else {
-        current = token
+        current = word
       }
     }
   }
   if (current) lines.push(current)
 
-  lines.slice(0, maxLines).forEach((line, idx) => {
-    const finalLine =
-      idx === maxLines - 1 && lines.length > maxLines
-        ? truncateText(ctx, line, maxWidth)
-        : line
-    ctx.fillText(finalLine, x, startY + idx * lineHeight, maxWidth)
-  })
+  const count = Math.min(lines.length, maxLines)
+  for (let i = 0; i < count; i++) {
+    const line =
+      i === maxLines - 1 && lines.length > maxLines
+        ? truncateText(ctx, lines[i], maxWidth)
+        : lines[i]
+    ctx.fillText(line, x, startY + i * lineHeight, maxWidth)
+  }
+  return count
 }
 
 function drawLeaderboardCanvas(
@@ -134,60 +158,62 @@ function drawLeaderboardCanvas(
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  const W = LB_CANVAS_W
-  const H = LB_CANVAS_H
+  const W = LB_W
+  const H = LB_H
   if (canvas.width !== W) canvas.width = W
   if (canvas.height !== H) canvas.height = H
 
-  // Reset transform & clear every redraw so no stale matrix/scale ever lingers
+  // Reset transform & clear every redraw (no DPR scaling)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, W, H)
 
-  const PAD_X = Math.round(W * 0.07) // 72px guaranteed margin on left & right
-  const contentW = W - PAD_X * 2
-  const innerPad = 28
-  const valRightX = W - PAD_X - innerPad
-  const maxValW = Math.round(contentW * 0.34)
-  const badgeCenterX = PAD_X + 48
-  const nameLeftX = PAD_X + 98
+  const PAD_X = Math.round(W * 0.08) // 82px left & right outer margin (8%)
+  const cardW = W - PAD_X * 2
+  const cardRight = W - PAD_X
+  const cardPadX = 28
+  const valRightX = cardRight - cardPadX
+  const maxValW = Math.round(W * 0.30) // 307px dedicated right value column
+  const badgeCenterX = PAD_X + 46
+  const nameLeftX = PAD_X + 94
 
-  // Deep slate card background
+  // Deep slate background
   ctx.fillStyle = '#0f172a'
   ctx.fillRect(0, 0, W, H)
 
   // Top accent banner
   ctx.fillStyle = accent
-  ctx.fillRect(0, 0, W, 148)
+  ctx.fillRect(0, 0, W, 146)
 
-  // Header title (strictly centered with maxWidth)
-  ctx.font = `700 54px ${THAI_FONT}`
+  // Header title (strictly centered, auto-fit inside W - PAD_X * 2)
+  fitFontSize(ctx, title, 700, 52, 34, cardW)
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(title, W / 2, 74, contentW)
+  ctx.fillText(title, W / 2, 73, cardW)
 
-  // Subtitle
-  ctx.font = `600 30px ${THAI_FONT}`
+  // Subtitle (strictly centered, auto-fit inside W - PAD_X * 2)
+  fitFontSize(ctx, subtitle, 600, 28, 20, cardW)
   ctx.fillStyle = '#94a3b8'
   ctx.textAlign = 'center'
-  ctx.fillText(subtitle, W / 2, 198, contentW)
+  ctx.fillText(subtitle, W / 2, 196, cardW)
 
   const medals = ['#facc15', '#e2e8f0', '#fb923c']
-  const startY = 248
+  const startY = 246
   const rowH = 118
   const cardH = 98
 
   if (entries.length === 0) {
-    ctx.font = `600 40px ${THAI_FONT}`
+    ctx.font = `600 38px ${THAI_FONT}`
     ctx.fillStyle = '#cbd5e1'
     ctx.textAlign = 'center'
-    ctx.fillText('ยังไม่มีข้อมูลผู้เล่น', W / 2, H / 2, contentW)
+    ctx.fillText('ยังไม่มีข้อมูลผู้เล่น', W / 2, H / 2, cardW)
     return
   }
 
   entries.slice(0, 6).forEach((entry, idx) => {
     const ry = startY + idx * rowH
-    drawRoundedRect(ctx, PAD_X, ry, contentW, cardH, 22)
+    const cy = ry + cardH / 2
+    drawRoundedRect(ctx, PAD_X, ry, cardW, cardH, 22)
     ctx.fillStyle = entry.isSelf ? 'rgba(16, 185, 129, 0.24)' : 'rgba(30, 41, 59, 0.9)'
     ctx.fill()
     ctx.lineWidth = entry.isSelf ? 4 : 2
@@ -197,37 +223,32 @@ function drawLeaderboardCanvas(
     // Rank badge
     const badgeColor = medals[idx] ?? '#64748b'
     ctx.beginPath()
-    ctx.arc(badgeCenterX, ry + cardH / 2, 28, 0, Math.PI * 2)
+    ctx.arc(badgeCenterX, cy, 26, 0, Math.PI * 2)
     ctx.fillStyle = badgeColor
     ctx.fill()
 
-    ctx.font = `800 32px ${THAI_FONT}`
+    ctx.font = `800 30px ${THAI_FONT}`
     ctx.fillStyle = idx < 3 ? '#0f172a' : '#f8fafc'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(String(idx + 1), badgeCenterX, ry + cardH / 2 + 1)
+    ctx.fillText(String(idx + 1), badgeCenterX, cy + 1)
 
-    // Value column (right-aligned at W - PAD_X - innerPad; shrink font if needed)
+    // Right value column: strictly textAlign = 'right', auto-shrink font if wider than maxValW
     const valStr = formatValue(entry.value)
-    let valFontSize = 36
-    ctx.font = `700 ${valFontSize}px ${THAI_FONT}`
-    while (valFontSize > 24 && ctx.measureText(valStr).width > maxValW) {
-      valFontSize -= 2
-      ctx.font = `700 ${valFontSize}px ${THAI_FONT}`
-    }
-    const measuredValW = Math.min(ctx.measureText(valStr).width, maxValW)
+    fitFontSize(ctx, valStr, 700, 34, 22, maxValW)
+    const safeValW = Math.min(measureSafeWidth(ctx, valStr), maxValW)
     ctx.fillStyle = idx === 0 ? '#fde047' : '#a7f3d0'
     ctx.textAlign = 'right'
-    ctx.fillText(valStr, valRightX, ry + cardH / 2 + 1, maxValW)
+    ctx.fillText(valStr, valRightX, cy + 1, maxValW)
 
-    // Name column (left-aligned, truncated with >= 28px gap before value column)
-    ctx.font = `600 36px ${THAI_FONT}`
+    // Left name column: strictly textAlign = 'left', >= 28px gap before value column
+    ctx.font = `600 34px ${THAI_FONT}`
     ctx.fillStyle = '#f8fafc'
     ctx.textAlign = 'left'
     const labelName = entry.isSelf ? `${entry.name} (คุณ)` : entry.name
-    const maxNameW = Math.max(120, valRightX - measuredValW - 28 - nameLeftX)
+    const maxNameW = Math.max(120, valRightX - safeValW - 28 - nameLeftX)
     const fittedName = truncateText(ctx, labelName, maxNameW)
-    ctx.fillText(fittedName, nameLeftX, ry + cardH / 2 + 1, maxNameW)
+    ctx.fillText(fittedName, nameLeftX, cy + 1, maxNameW)
   })
 }
 
@@ -235,107 +256,113 @@ function drawPwaSignCanvas(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  const W = PWA_CANVAS_W
-  const H = PWA_CANVAS_H
+  const W = PWA_W
+  const H = PWA_H
   if (canvas.width !== W) canvas.width = W
   if (canvas.height !== H) canvas.height = H
 
+  // Reset transform & clear every redraw (no DPR scaling)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, W, H)
 
-  const PAD_X = Math.round(W * 0.07) // 72px margin on left & right
-  const contentW = W - PAD_X * 2
-  const innerPad = 32
-  const innerTextW = contentW - innerPad * 2
+  const PAD_X = Math.round(W * 0.08) // 82px left & right outer margin (8%)
+  const cardW = W - PAD_X * 2
+  const innerPadX = 32
+  const innerTextW = cardW - innerPadX * 2
 
   ctx.fillStyle = '#0f172a'
   ctx.fillRect(0, 0, W, H)
 
   // Emerald top header
   ctx.fillStyle = '#059669'
-  ctx.fillRect(0, 0, W, 134)
+  ctx.fillRect(0, 0, W, 130)
 
-  ctx.font = `700 48px ${THAI_FONT}`
+  // Header title (centered + auto-fit)
+  const titleText = 'เพิ่มเว็บลงหน้าจอโฮม'
+  fitFontSize(ctx, titleText, 700, 46, 32, cardW)
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText('เพิ่มเว็บลงหน้าจอโฮม', W / 2, 67, contentW)
+  ctx.fillText(titleText, W / 2, 65, cardW)
 
-  // Subtitle (centered + clamped strictly inside contentW)
-  ctx.font = `600 30px ${THAI_FONT}`
+  // Subtitle (centered + auto-fit inside W - PAD_X * 2)
+  const subtitleText = 'เล่นเต็มจอลื่นๆ เหมือนแอป ไม่เกะกะแถบเบราว์เซอร์'
+  fitFontSize(ctx, subtitleText, 600, 28, 20, cardW)
   ctx.fillStyle = '#a7f3d0'
   ctx.textAlign = 'center'
-  ctx.fillText('เล่นเต็มจอลื่นๆ เหมือนแอป ไม่เกะกะแถบเบราว์เซอร์', W / 2, 184, contentW)
+  ctx.fillText(subtitleText, W / 2, 178, cardW)
 
   // iOS Card
-  const card1Y = 232
-  const cardH = 224
-  drawRoundedRect(ctx, PAD_X, card1Y, contentW, cardH, 28)
-  ctx.fillStyle = 'rgba(30, 58, 138, 0.36)'
+  const card1Y = 224
+  const cardH = 232
+  drawRoundedRect(ctx, PAD_X, card1Y, cardW, cardH, 26)
+  ctx.fillStyle = 'rgba(30, 58, 138, 0.38)'
   ctx.fill()
   ctx.lineWidth = 3
   ctx.strokeStyle = 'rgba(96, 165, 250, 0.5)'
   ctx.stroke()
 
   ctx.textAlign = 'left'
-  ctx.font = `700 38px ${THAI_FONT}`
+  ctx.textBaseline = 'middle'
+  fitFontSize(ctx, 'iOS / iPadOS (Safari)', 700, 36, 26, innerTextW)
   ctx.fillStyle = '#93c5fd'
-  ctx.fillText('iOS / iPadOS (Safari)', PAD_X + innerPad, card1Y + 54, innerTextW)
+  ctx.fillText('iOS / iPadOS (Safari)', PAD_X + innerPadX, card1Y + 48, innerTextW)
 
-  ctx.font = `600 31px ${THAI_FONT}`
+  ctx.font = `600 28px ${THAI_FONT}`
   ctx.fillStyle = '#f1f5f9'
-  drawWrappedLines(
+  const iosLine1Count = wrapText(
     ctx,
-    '1. แตะปุ่มแชร์ (ไอคอนลูกศรขึ้น) ด้านล่างหรือด้านบน',
-    PAD_X + innerPad,
-    card1Y + 114,
+    '1. แตะปุ่มแชร์ (ลูกศรขึ้น) ใน Safari',
+    PAD_X + innerPadX,
+    card1Y + 104,
     innerTextW,
-    40,
-    1,
+    38,
+    2,
   )
-  drawWrappedLines(
+  wrapText(
     ctx,
     '2. เลือก "เพิ่มไปยังหน้าจอโฮม"',
-    PAD_X + innerPad,
-    card1Y + 168,
+    PAD_X + innerPadX,
+    card1Y + 104 + iosLine1Count * 46,
     innerTextW,
-    40,
-    1,
+    38,
+    2,
   )
 
   // Android Card
-  const card2Y = 488
-  drawRoundedRect(ctx, PAD_X, card2Y, contentW, cardH, 28)
-  ctx.fillStyle = 'rgba(6, 78, 59, 0.42)'
+  const card2Y = 484
+  drawRoundedRect(ctx, PAD_X, card2Y, cardW, cardH, 26)
+  ctx.fillStyle = 'rgba(6, 78, 59, 0.44)'
   ctx.fill()
   ctx.lineWidth = 3
   ctx.strokeStyle = 'rgba(52, 211, 153, 0.5)'
   ctx.stroke()
 
   ctx.textAlign = 'left'
-  ctx.font = `700 38px ${THAI_FONT}`
+  ctx.textBaseline = 'middle'
+  fitFontSize(ctx, 'Android (Chrome)', 700, 36, 26, innerTextW)
   ctx.fillStyle = '#6ee7b7'
-  ctx.fillText('Android (Chrome)', PAD_X + innerPad, card2Y + 54, innerTextW)
+  ctx.fillText('Android (Chrome)', PAD_X + innerPadX, card2Y + 48, innerTextW)
 
-  ctx.font = `600 31px ${THAI_FONT}`
+  ctx.font = `600 28px ${THAI_FONT}`
   ctx.fillStyle = '#f1f5f9'
-  drawWrappedLines(
+  const andLine1Count = wrapText(
     ctx,
-    '1. แตะเมนู ⋮ (จุด 3 จุดมุมขวาบน)',
-    PAD_X + innerPad,
-    card2Y + 114,
+    '1. แตะเมนู ⋮ (มุมขวาบน) ใน Chrome',
+    PAD_X + innerPadX,
+    card2Y + 104,
     innerTextW,
-    40,
-    1,
+    38,
+    2,
   )
-  drawWrappedLines(
+  wrapText(
     ctx,
     '2. เลือก "เพิ่มลงในหน้าจอหลัก"',
-    PAD_X + innerPad,
-    card2Y + 168,
+    PAD_X + innerPadX,
+    card2Y + 104 + andLine1Count * 46,
     innerTextW,
-    40,
-    1,
+    38,
+    2,
   )
 }
 
@@ -354,8 +381,8 @@ function LeaderboardBoard({
 }) {
   const { canvas, texture, material } = useMemo(() => {
     const c = document.createElement('canvas')
-    c.width = LB_CANVAS_W
-    c.height = LB_CANVAS_H
+    c.width = LB_W
+    c.height = LB_H
     const tex = new THREE.CanvasTexture(c)
     tex.colorSpace = THREE.SRGBColorSpace
     tex.wrapS = THREE.ClampToEdgeWrapping
@@ -455,7 +482,7 @@ function LeaderboardBoard({
         <meshStandardMaterial color="#7c5030" roughness={0.9} flatShading />
       </mesh>
 
-      {/* Wooden outer frame (1:1 aspect matching 1024x1024 canvas) */}
+      {/* Wooden outer frame (half-depth 0.07; display plane sits 0.025 proud at +0.095) */}
       <mesh position={[0, 1.85, 0]} castShadow receiveShadow>
         <boxGeometry args={[2.38, 2.38, 0.14]} />
         <meshStandardMaterial color="#8d5b34" roughness={0.88} flatShading />
@@ -472,7 +499,7 @@ function LeaderboardBoard({
       </mesh>
 
       {/* CanvasTexture display face (exact 1:1 ratio matching 1024x1024) */}
-      <mesh position={[0, 1.85, 0.082]} material={material}>
+      <mesh position={[0, 1.85, 0.095]} material={material}>
         <planeGeometry args={[2.16, 2.16]} />
       </mesh>
     </group>
@@ -485,8 +512,8 @@ function FloatingPwaGuideSign() {
 
   const { canvas, texture, material } = useMemo(() => {
     const c = document.createElement('canvas')
-    c.width = PWA_CANVAS_W
-    c.height = PWA_CANVAS_H
+    c.width = PWA_W
+    c.height = PWA_H
     drawPwaSignCanvas(c)
     const tex = new THREE.CanvasTexture(c)
     tex.colorSpace = THREE.SRGBColorSpace
@@ -537,7 +564,7 @@ function FloatingPwaGuideSign() {
         <meshBasicMaterial color="#34d399" transparent opacity={0.35} />
       </mesh>
 
-      {/* Bobbing sign body (exact 4:3 ratio matching 1024x768) */}
+      {/* Bobbing sign body (exact 4:3 ratio matching 1024x768; planes sit 0.025 proud) */}
       <group ref={floatRef} position={[0, baseY, 0]}>
         <mesh castShadow>
           <boxGeometry args={[2.58, 1.98, 0.12]} />
@@ -549,11 +576,11 @@ function FloatingPwaGuideSign() {
           <meshStandardMaterial color="#10b981" roughness={0.65} flatShading />
         </mesh>
         {/* Front CanvasTexture display */}
-        <mesh position={[0, 0, 0.07]} material={material}>
+        <mesh position={[0, 0, 0.085]} material={material}>
           <planeGeometry args={[2.4, 1.8]} />
         </mesh>
         {/* Back face */}
-        <mesh position={[0, 0, -0.07]} rotation={[0, Math.PI, 0]} material={material}>
+        <mesh position={[0, 0, -0.085]} rotation={[0, Math.PI, 0]} material={material}>
           <planeGeometry args={[2.4, 1.8]} />
         </mesh>
       </group>
