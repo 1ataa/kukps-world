@@ -3,10 +3,12 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import {
+  RIDE_INTERACT_RANGE,
   activeRide,
   clearLocalOccupancy,
   isSlotOccupied,
   localPlayerState,
+  requireWithinInteractRange,
   setActiveRide,
   setLocalEmote,
   setLocalRidingId,
@@ -79,6 +81,10 @@ function LowPolyElephant({
       return
     }
 
+    // Compute live world position and require proximity BEFORE occupancy or mounting
+    const pose = getMountPose(performance.now() * 0.001)
+    if (!requireWithinInteractRange(pose.x, pose.z, RIDE_INTERACT_RANGE)) return
+
     // Single occupancy: ignore mount if another player is already riding this elephant
     if (isSlotOccupied(id)) {
       showOccupancyNotice('มีคนนั่งอยู่')
@@ -89,7 +95,6 @@ function LowPolyElephant({
     clearLocalOccupancy()
     setActiveRide({ kind: 'elephant', index, id })
     setLocalRidingId(id)
-    const pose = getMountPose(performance.now() * 0.001)
     setPendingSeatTarget({ x: pose.x, y: pose.y, z: pose.z, rotationY: pose.rotationY })
     setLocalEmote('sit')
   }

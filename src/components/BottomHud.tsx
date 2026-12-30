@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import ChatInput from './ChatInput'
+import ChatHistory from './ChatHistory'
 import {
   clearLocalOccupancy,
   localPlayerState,
@@ -65,6 +66,7 @@ export default function BottomHud() {
 
   return (
     <div className="bottom-hud">
+      {!isOccupied && <ChatHistory />}
       {isOccupied ? (
         <button
           type="button"

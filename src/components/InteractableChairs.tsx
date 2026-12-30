@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import {
+  SEAT_INTERACT_RANGE,
   clearLocalOccupancy,
   isSlotOccupied,
   localPlayerState,
+  requireWithinInteractRange,
   setLocalEmote,
   setLocalSeatId,
   setPendingSeatTarget,
@@ -34,7 +36,7 @@ const BENCHES: BenchSpot[] = [
   { id: 'b4', pos: [9.8, 0, 5], rotY: -Math.PI / 2 },
 ]
 
-const INTERACT_DISTANCE = 2.8
+const INTERACT_DISTANCE = SEAT_INTERACT_RANGE
 
 export default function InteractableChairs() {
   const { isPhotoMode } = useAppSettings()
@@ -94,6 +96,7 @@ export default function InteractableChairs() {
       setPendingSeatTarget(null)
       return
     }
+    if (!requireWithinInteractRange(seat.x, seat.z, SEAT_INTERACT_RANGE)) return
     if (isSlotOccupied(seat.id)) {
       showOccupancyNotice('มีคนนั่งอยู่')
       return
@@ -116,16 +119,28 @@ export default function InteractableChairs() {
       setPendingSeatTarget(null)
       return
     }
-    const benchSeats = seats.filter(
-      (s) => s.benchId === benchId && !isSlotOccupied(s.id),
-    )
-    if (benchSeats.length === 0) {
+    const allBenchSeats = seats.filter((s) => s.benchId === benchId)
+    if (allBenchSeats.length === 0) return
+    let nearestAny = allBenchSeats[0]
+    let nearestDist = Infinity
+    for (const s of allBenchSeats) {
+      const d = Math.hypot(localPlayerState.x - s.x, localPlayerState.z - s.z)
+      if (d < nearestDist) {
+        nearestDist = d
+        nearestAny = s
+      }
+    }
+    // Check distance BEFORE occupancy so far-away clicks never leak or warp
+    if (!requireWithinInteractRange(nearestAny.x, nearestAny.z, SEAT_INTERACT_RANGE)) return
+
+    const available = allBenchSeats.filter((s) => !isSlotOccupied(s.id))
+    if (available.length === 0) {
       showOccupancyNotice('มีคนนั่งอยู่')
       return
     }
-    let best = benchSeats[0]
+    let best = available[0]
     let bestDist = Infinity
-    for (const s of benchSeats) {
+    for (const s of available) {
       const d = Math.hypot(localPlayerState.x - s.x, localPlayerState.z - s.z)
       if (d < bestDist) {
         bestDist = d

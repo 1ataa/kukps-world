@@ -3,9 +3,11 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import {
+  SEAT_INTERACT_RANGE,
   clearLocalOccupancy,
   isSlotOccupied,
   localPlayerState,
+  requireWithinInteractRange,
   setLocalEmote,
   setLocalSeatId,
   setPendingSeatTarget,
@@ -686,11 +688,11 @@ function CampfireAndLogs() {
     }
 
     let closest: LogSeat | null = null
-    let bestDist = 2.2
+    let bestDist = SEAT_INTERACT_RANGE
     for (const log of CAMPFIRE_LOGS) {
       if (isSlotOccupied(log.id)) continue
       const d = Math.hypot(localPlayerState.x - log.x, localPlayerState.z - log.z)
-      if (d < bestDist) {
+      if (d <= bestDist) {
         bestDist = d
         closest = log
       }
@@ -709,6 +711,7 @@ function CampfireAndLogs() {
       setLocalEmote('idle')
       return
     }
+    if (!requireWithinInteractRange(log.x, log.z, SEAT_INTERACT_RANGE)) return
     if (isSlotOccupied(log.id)) {
       showOccupancyNotice('มีคนนั่งอยู่')
       return

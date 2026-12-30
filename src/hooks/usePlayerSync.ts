@@ -192,6 +192,17 @@ interface ChatPacket {
   id: string
   text: string
   timestamp: number
+  msgId?: string
+  senderName?: string
+}
+
+export interface ChatLogMessage {
+  id: string
+  senderId: string
+  senderName: string
+  text: string
+  timestamp: number
+  isSelf: boolean
 }
 
 export interface BoardGamePacket {
@@ -250,11 +261,15 @@ export const SHOW_OFF_DURATION_MS = 2500
 
 export let localPlayerIdentity = ''
 
+export const SEAT_INTERACT_RANGE = 3.0
+export const RIDE_INTERACT_RANGE = 4.2
+
 let occupancyNoticeText: string | null = null
 const occupancyNoticeListeners = new Set<(text: string | null) => void>()
 let occupancyNoticeTimer: number | null = null
+let lastTooFarNoticeAt = 0
 
-export function showOccupancyNotice(text = 'มีคนนั่งอยู่') {
+export function showOccupancyNotice(text = 'มีคนนั่งอยู่', durationMs = 2000) {
   occupancyNoticeText = text
   occupancyNoticeListeners.forEach((fn) => fn(text))
   if (occupancyNoticeTimer !== null) window.clearTimeout(occupancyNoticeTimer)
@@ -262,7 +277,33 @@ export function showOccupancyNotice(text = 'มีคนนั่งอยู่
     occupancyNoticeText = null
     occupancyNoticeTimer = null
     occupancyNoticeListeners.forEach((fn) => fn(null))
-  }, 2000)
+  }, durationMs)
+}
+
+export function isWithinInteractRange(
+  targetX: number,
+  targetZ: number,
+  maxDistance: number,
+): boolean {
+  const dx = localPlayerState.x - targetX
+  const dz = localPlayerState.z - targetZ
+  return Math.hypot(dx, dz) <= maxDistance
+}
+
+export function requireWithinInteractRange(
+  targetX: number,
+  targetZ: number,
+  maxDistance: number,
+): boolean {
+  if (isWithinInteractRange(targetX, targetZ, maxDistance)) {
+    return true
+  }
+  const now = Date.now()
+  if (!appSettings.isPhotoMode && now - lastTooFarNoticeAt > 1200) {
+    lastTooFarNoticeAt = now
+    showOccupancyNotice('เข้าไปใกล้กว่านี้ก่อนนะ', 1500)
+  }
+  return false
 }
 
 export function subscribeOccupancyNotice(listener: (text: string | null) => void): () => void {
@@ -386,10 +427,37 @@ type GiftGiveListener = (packet: GiftGivePacket) => void
 const rosterListeners = new Set<Listener>()
 const localUiListeners = new Set<Listener>()
 const remoteChatListeners = new Map<string, Set<Listener>>()
+const chatHistoryListeners = new Set<Listener>()
 const boardGameListeners = new Set<BoardGameListener>()
 const giftGiveListeners = new Set<GiftGiveListener>()
 
-let sendChatFn: ((text: string) => void) | null = null
+const CHAT_HISTORY_LIMIT = 100
+let chatHistory: ChatLogMessage[] = []
+const seenChatKeys = new Set<string>()
+
+function appendChatMessage(msg: ChatLogMessage, dedupKey: string) {
+  if (seenChatKeys.has(dedupKey)) return
+  seenChatKeys.add(dedupKey)
+  if (seenChatKeys.size > 400) {
+    const first = seenChatKeys.values().next().value
+    if (first) seenChatKeys.delete(first)
+  }
+  chatHistory = [...chatHistory, msg].slice(-CHAT_HISTORY_LIMIT)
+  chatHistoryListeners.forEach((fn) => fn())
+}
+
+export function getChatHistory(): ChatLogMessage[] {
+  return chatHistory
+}
+
+export function subscribeChatHistory(listener: Listener): () => void {
+  chatHistoryListeners.add(listener)
+  return () => {
+    chatHistoryListeners.delete(listener)
+  }
+}
+
+let sendChatFn: ((text: string, msgId: string, timestamp: number) => void) | null = null
 let sendBoardGameFn: ((packet: BoardGamePacket) => void) | null = null
 let sendGiftGiveFn: ((packet: GiftGivePacket) => Promise<boolean>) | null = null
 let flushPosNowFn: (() => void) | null = null
@@ -547,10 +615,23 @@ export function sendLocalChat(text: string) {
   const cleaned = text.trim()
   if (!cleaned) return
   const timestamp = Date.now()
+  const myId = getLocalIdentity() || 'local'
+  const msgId = `${myId}-${timestamp}-${Math.random().toString(36).slice(2, 7)}`
   localPlayerState.chatText = cleaned
   localPlayerState.chatTimestamp = timestamp
+  appendChatMessage(
+    {
+      id: msgId,
+      senderId: myId,
+      senderName: localPlayerState.name || 'ผู้เล่น',
+      text: cleaned,
+      timestamp,
+      isSelf: true,
+    },
+    msgId,
+  )
   notifyLocalUiListeners()
-  sendChatFn?.(cleaned)
+  sendChatFn?.(cleaned, msgId, timestamp)
 }
 
 function calcProximityVolume(dist: number): number {
@@ -608,12 +689,14 @@ export function usePlayerSync() {
     let lastSentShowOffAt: number | null = null
     let lastSentAt = 0
 
-    sendChatFn = (text: string) => {
+    sendChatFn = (text: string, msgId: string, timestamp: number) => {
       const packet: ChatPacket = {
         type: 'chat',
         id: room.localParticipant.identity,
         text,
-        timestamp: Date.now(),
+        timestamp,
+        msgId,
+        senderName: localPlayerState.name || 'ผู้เล่น',
       }
       const bytes = encoder.encode(JSON.stringify(packet))
       room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
@@ -759,11 +842,17 @@ export function usePlayerSync() {
         }
 
         if (raw.type === 'chat' && typeof raw.text === 'string') {
+          const cleaned = raw.text.trim()
+          if (!cleaned) return
           const senderId = typeof raw.id === 'string' && raw.id ? raw.id : identity
           const existing = remotePlayersMap.get(senderId)
           const timestamp = typeof raw.timestamp === 'number' ? raw.timestamp : Date.now()
+          const senderName =
+            (typeof raw.senderName === 'string' && raw.senderName.trim()) ||
+            existing?.name ||
+            senderId
           if (existing) {
-            existing.chatText = raw.text
+            existing.chatText = cleaned
             existing.chatTimestamp = timestamp
             existing.lastSeen = Date.now()
           } else {
@@ -774,16 +863,35 @@ export function usePlayerSync() {
               z: 0,
               rotationY: 0,
               isMoving: false,
-              name: senderId,
+              name: senderName,
               emote: 'idle',
               avatar: { ...DEFAULT_AVATAR },
-              chatText: raw.text,
+              chatText: cleaned,
               chatTimestamp: timestamp,
               lastSeen: Date.now(),
             })
             notifyRosterListeners()
           }
           notifyRemoteChatListeners(senderId)
+
+          // Append to session chat history with deduplication
+          if (senderId !== room.localParticipant.identity) {
+            const msgId =
+              typeof raw.msgId === 'string' && raw.msgId
+                ? raw.msgId
+                : `${senderId}_${timestamp}_${cleaned}`
+            appendChatMessage(
+              {
+                id: msgId,
+                senderId,
+                senderName,
+                text: cleaned,
+                timestamp,
+                isSelf: false,
+              },
+              msgId,
+            )
+          }
           return
         }
 

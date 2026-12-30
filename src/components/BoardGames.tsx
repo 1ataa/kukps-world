@@ -3,7 +3,9 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import { RotateCcw, Trophy, X } from 'lucide-react'
 import {
+  SEAT_INTERACT_RANGE,
   localPlayerState,
+  requireWithinInteractRange,
   sendBoardGamePacket,
   setVirtualMoveInput,
   subscribeBoardGame,
@@ -237,12 +239,12 @@ export function BoardGamesScene() {
 
   useFrame(() => {
     let closest: string | null = null
-    let bestDist = 2.7
+    let bestDist = SEAT_INTERACT_RANGE
     for (const table of TABLES) {
       const dx = localPlayerState.x - table.pos[0]
       const dz = localPlayerState.z - table.pos[2]
-      const dist = Math.sqrt(dx * dx + dz * dz)
-      if (dist < bestDist) {
+      const dist = Math.hypot(dx, dz)
+      if (dist <= bestDist) {
         bestDist = dist
         closest = table.id
       }
@@ -278,6 +280,9 @@ export function BoardGamesScene() {
             position={table.pos}
             onClick={(e) => {
               e.stopPropagation()
+              if (!requireWithinInteractRange(table.pos[0], table.pos[2], SEAT_INTERACT_RANGE)) {
+                return
+              }
               setOpenTable(table.id)
             }}
           >
@@ -374,6 +379,9 @@ export function BoardGamesScene() {
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation()
+                    if (!requireWithinInteractRange(table.pos[0], table.pos[2], SEAT_INTERACT_RANGE)) {
+                      return
+                    }
                     setOpenTable(table.id)
                   }}
                   style={{

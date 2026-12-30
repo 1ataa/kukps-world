@@ -3,10 +3,13 @@ import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import type * as THREE from 'three'
 import {
+  RIDE_INTERACT_RANGE,
+  SEAT_INTERACT_RANGE,
   activeRide,
   clearLocalOccupancy,
   isSlotOccupied,
   localPlayerState,
+  requireWithinInteractRange,
   setActiveRide,
   setLocalEmote,
   setLocalRidingId,
@@ -83,6 +86,8 @@ export default function ParkAttractions() {
       }
     }
     if (!spot) return
+    const maxRange = spot.ride ? RIDE_INTERACT_RANGE : SEAT_INTERACT_RANGE
+    if (!requireWithinInteractRange(spot.x, spot.z, maxRange)) return
     if (isSlotOccupied(spot.id)) {
       showOccupancyNotice('มีคนนั่งอยู่')
       return
@@ -181,17 +186,18 @@ export default function ParkAttractions() {
       }
     }
 
-    // Find nearest unoccupied interactable spot
+    // Find nearest unoccupied interactable spot within its allowed range
     let closest: PromptTarget | null = null
-    let bestDist = 2.6
+    let bestDist = Infinity
     for (const item of liveTargets) {
       if (isSlotOccupied(item.id)) {
         continue
       }
+      const maxRange = item.ride ? RIDE_INTERACT_RANGE : SEAT_INTERACT_RANGE
       const dx = localPlayerState.x - item.x
       const dz = localPlayerState.z - item.z
-      const dist = Math.sqrt(dx * dx + dz * dz)
-      if (dist < bestDist) {
+      const dist = Math.hypot(dx, dz)
+      if (dist <= maxRange && dist < bestDist) {
         bestDist = dist
         closest = item
       }
