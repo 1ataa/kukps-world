@@ -17,7 +17,12 @@ import {
   type EconomyState,
 } from '../hooks/useGameEconomy'
 import { isNearPondEdge, triggerFishingAction } from './FishingWorld'
-import { localPlayerState, triggerLocalShowOff } from '../hooks/usePlayerSync'
+import {
+  isSecretItemId,
+  localPlayerState,
+  subscribeLocalUi,
+  triggerLocalShowOff,
+} from '../hooks/usePlayerSync'
 import { useAppSettings } from '../hooks/useAppSettings'
 
 function useEconomySnapshot(): EconomyState {
@@ -153,22 +158,34 @@ export function FishingActionButton() {
 export function FishShowOffButton() {
   const eco = useEconomySnapshot()
   const { isPhotoMode } = useAppSettings()
+  const [localHeldId, setLocalHeldId] = useState<string | null>(
+    localPlayerState.heldItemId ?? null,
+  )
+
+  useEffect(() => {
+    return subscribeLocalUi(() => {
+      setLocalHeldId(localPlayerState.heldItemId ?? null)
+    })
+  }, [])
+
   const holdingFish = !eco.isHoldingRod && isFishItemId(eco.heldItemId)
+  const holdingSecret = !localPlayerState.isHoldingRod && isSecretItemId(localHeldId)
+  const canShowOff = holdingFish || holdingSecret
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
-      if (e.code === 'KeyG' && holdingFish && !isPhotoMode) {
+      if (e.code === 'KeyG' && canShowOff && !isPhotoMode) {
         e.preventDefault()
         triggerLocalShowOff()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [holdingFish, isPhotoMode])
+  }, [canShowOff, isPhotoMode])
 
-  if (!holdingFish || isPhotoMode) return null
+  if (!canShowOff || isPhotoMode) return null
 
   return (
     <button
@@ -202,7 +219,7 @@ export function FishShowOffButton() {
       }}
     >
       <Sparkles size={16} />
-      <span>โชว์ปลา (G)</span>
+      <span>{holdingSecret ? 'โชว์ของ (G)' : 'โชว์ปลา (G)'}</span>
     </button>
   )
 }

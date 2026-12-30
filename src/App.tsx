@@ -54,6 +54,7 @@ import {
   getHandHoldFollowerPos,
   getLocalIdentity,
   heldLeaderPoseRef,
+  isSecretItemId,
   localPlayerState,
   pendingSeatTarget,
   remotePlayerGroupsMap,
@@ -781,6 +782,10 @@ function PlayerCharacter() {
   const [isHoldingRod, setIsHoldingRod] = useState(Boolean(localPlayerState.isHoldingRod))
   const [isFishing, setIsFishing] = useState(Boolean(localPlayerState.isFishing))
   const [heldItemId, setHeldItemId] = useState<string | null>(localPlayerState.heldItemId ?? null)
+  const [heldItemScale, setHeldItemScale] = useState<number | undefined>(
+    localPlayerState.heldItemScale,
+  )
+  const [isOwner, setIsOwner] = useState<boolean>(Boolean(localPlayerState.isOwner))
   const [isShowingOff, setIsShowingOff] = useState(false)
   const [localEmoteState, setLocalEmoteState] = useState<PlayerEmote>(localPlayerState.emote)
   const [holdingRoleState, setHoldingRoleState] = useState<HoldingRole | null>(
@@ -804,6 +809,8 @@ function PlayerCharacter() {
       setIsHoldingRod(Boolean(localPlayerState.isHoldingRod))
       setIsFishing(Boolean(localPlayerState.isFishing))
       setHeldItemId(localPlayerState.heldItemId ?? null)
+      setHeldItemScale(localPlayerState.heldItemScale)
+      setIsOwner(Boolean(localPlayerState.isOwner))
       setLocalEmoteState(localPlayerState.emote)
       setHoldingRoleState(localPlayerState.holdingRole ?? null)
       const { chatText, chatTimestamp } = localPlayerState
@@ -1283,10 +1290,11 @@ function PlayerCharacter() {
       }
     }
 
-    const holdingFishNow =
-      !localPlayerState.isHoldingRod && isFishItemId(localPlayerState.heldItemId)
+    const holdingTwoHandNow =
+      !localPlayerState.isHoldingRod &&
+      (isFishItemId(localPlayerState.heldItemId) || isSecretItemId(localPlayerState.heldItemId))
     const showingOffNow =
-      holdingFishNow &&
+      holdingTwoHandNow &&
       Boolean(localPlayerState.showOffAt && Date.now() - localPlayerState.showOffAt < SHOW_OFF_DURATION_MS)
     if (showingOffNow !== showOffActiveRef.current) {
       showOffActiveRef.current = showingOffNow
@@ -1299,7 +1307,7 @@ function PlayerCharacter() {
       leftArmZ = 0.16
       rightArmZ = -0.16
       if (!isMoving && emote !== 'sit') bob = Math.abs(Math.sin(t * 6)) * 0.08
-    } else if (holdingFishNow) {
+    } else if (holdingTwoHandNow) {
       // Two-hand hold pose at chest level (works while standing, walking, or sitting)
       leftArmX = -1.05
       rightArmX = -1.05
@@ -1385,6 +1393,7 @@ function PlayerCharacter() {
         isHoldingRod={isHoldingRod}
         isFishing={isFishing}
         heldItemId={heldItemId}
+        heldItemScale={heldItemScale}
         isShowingOff={isShowingOff}
         showHearts={holdingRoleState === 'leader' || localEmoteState === 'love'}
         heartAnchor={
@@ -1394,7 +1403,11 @@ function PlayerCharacter() {
 
       {/* Name Tag (CanvasTexture sprite) */}
       {!isPhotoMode && (
-        <PlayerNameSprite name={playerName || 'ผู้เล่น'} position={[0, 2.52, 0]} />
+        <PlayerNameSprite
+          name={playerName || 'ผู้เล่น'}
+          isOwner={isOwner}
+          position={[0, 2.52, 0]}
+        />
       )}
 
       {/* Speech Bubble */}

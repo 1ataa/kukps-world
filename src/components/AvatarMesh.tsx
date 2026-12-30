@@ -1,9 +1,10 @@
 import { useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { DEFAULT_AVATAR, type AvatarConfig } from '../hooks/usePlayerSync'
+import { DEFAULT_AVATAR, isSecretItemId, type AvatarConfig } from '../hooks/usePlayerSync'
 import { isFishItemId } from '../hooks/useGameEconomy'
 import HeldFishModel from './HeldFishModel'
+import HeldSecretModel from './HeldSecretModel'
 
 // Shared low-poly geometry & materials for cute pastel floating hearts (no pointLight)
 const HEART_GEO = new THREE.OctahedronGeometry(0.08, 0)
@@ -55,6 +56,7 @@ interface AvatarMeshProps {
   isHoldingRod?: boolean
   isFishing?: boolean
   heldItemId?: string | null
+  heldItemScale?: number
   isShowingOff?: boolean
   showHearts?: boolean
   heartAnchor?: [number, number, number]
@@ -184,12 +186,14 @@ export default function AvatarMesh({
   isHoldingRod = false,
   isFishing = false,
   heldItemId = null,
+  heldItemScale,
   isShowingOff = false,
   showHearts = false,
   heartAnchor,
 }: AvatarMeshProps) {
   const isHoldingFish = !isHoldingRod && isFishItemId(heldItemId)
-  const isHoldingGift = !isHoldingRod && Boolean(heldItemId) && !isHoldingFish
+  const isHoldingSecret = !isHoldingRod && isSecretItemId(heldItemId)
+  const isHoldingGift = !isHoldingRod && Boolean(heldItemId) && !isHoldingFish && !isHoldingSecret
   const shirtStyle = avatar.shirtStyle ?? DEFAULT_AVATAR.shirtStyle
   const bottomStyle = avatar.bottomStyle ?? DEFAULT_AVATAR.bottomStyle
   const showTie = avatar.showTie ?? DEFAULT_AVATAR.showTie
@@ -431,6 +435,15 @@ export default function AvatarMesh({
       {/* Two-hand held fish centered between both palms (or raised overhead when showing off) */}
       {isHoldingFish && heldItemId && (
         <HeldFishModel fishId={heldItemId} isShowingOff={isShowingOff} />
+      )}
+
+      {/* Ephemeral owner-spawned secret models (2-hand hold + G show-off) */}
+      {isHoldingSecret && heldItemId && (
+        <HeldSecretModel
+          itemId={heldItemId}
+          scale={heldItemScale}
+          isShowingOff={isShowingOff}
+        />
       )}
 
       {/* Pastel floating hearts for love emote or hand-holding */}

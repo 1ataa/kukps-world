@@ -66,9 +66,127 @@ export const DEFAULT_AVATAR: AvatarConfig = {
 export const AVATAR_STORAGE_KEY = 'kukps_avatar_config'
 export const BIO_STORAGE_KEY = 'kukps_bio'
 export const ONLINE_SECONDS_STORAGE_KEY = 'kukps_online_seconds'
+export const OWNER_HASH_STORAGE_KEY = 'kukps_owner_verified_hash'
 export const MAX_BIO_LENGTH = 100
 export const HAND_HOLD_INTERACT_RANGE = 7.5
 export const HAND_HOLD_REQUEST_TTL_MS = 12000
+
+const EXPECTED_OWNER_HASH = (
+  (import.meta.env.VITE_OWNER_SECRET_HASH as string | undefined) ?? ''
+)
+  .trim()
+  .toLowerCase()
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  }
+  return diff === 0
+}
+
+// Compact pure-JS SHA-256 fallback so owner auth works even over HTTP LAN IP on mobile
+function sha256PureJsHex(input: string): string {
+  const bytes = new TextEncoder().encode(input)
+  const bitLen = bytes.length * 8
+  const withOne = bytes.length + 1
+  const padLen = ((withOne + 8 + 63) & ~63)
+  const buf = new Uint8Array(padLen)
+  buf.set(bytes)
+  buf[bytes.length] = 0x80
+  const view = new DataView(buf.buffer)
+  view.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false)
+  view.setUint32(padLen - 4, bitLen >>> 0, false)
+
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19
+  const w = new Int32Array(64)
+
+  for (let off = 0; off < padLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getInt32(off + i * 4, false)
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3)
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10)
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+      const ch = (e & f) ^ (~e & g)
+      const t1 = (h + S1 + ch + K[i] + w[i]) | 0
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+      const maj = (a & b) ^ (a & c) ^ (b & c)
+      const t2 = (S0 + maj) | 0
+      h = g; g = f; f = e; e = (d + t1) | 0
+      d = c; c = b; b = a; a = (t1 + t2) | 0
+    }
+    h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0
+    h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((n) => (n >>> 0).toString(16).padStart(8, '0'))
+    .join('')
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle?.digest) {
+      const data = new TextEncoder().encode(text)
+      const digest = await crypto.subtle.digest('SHA-256', data)
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+    }
+  } catch {
+    // Fallback to pure-JS implementation below
+  }
+  return sha256PureJsHex(text)
+}
+
+export function loadInitialOwnerVerified(): boolean {
+  if (!EXPECTED_OWNER_HASH) return false
+  try {
+    const stored = (window.localStorage.getItem(OWNER_HASH_STORAGE_KEY) ?? '').trim().toLowerCase()
+    if (!stored) return false
+    if (constantTimeEqual(stored, EXPECTED_OWNER_HASH)) return true
+    // Env hash rotated on server — auto-clear stale stored hash
+    window.localStorage.removeItem(OWNER_HASH_STORAGE_KEY)
+    return false
+  } catch {
+    return false
+  }
+}
+
+export type SecretItemId =
+  | 'secret_elephant'
+  | 'secret_baby_elephant'
+  | 'secret_snowman'
+  | 'secret_xmas_tree'
+  | 'secret_giant_fish'
+
+const SECRET_ITEM_ALIAS_MAP: Record<string, SecretItemId> = {
+  elephant: 'secret_elephant',
+  'baby-elephant': 'secret_baby_elephant',
+  snowman: 'secret_snowman',
+  'xmas-tree': 'secret_xmas_tree',
+  'giant-fish': 'secret_giant_fish',
+}
+
+export function isSecretItemId(id: string | null | undefined): id is SecretItemId {
+  return Boolean(id && id.startsWith('secret_'))
+}
 
 export function sanitizeBio(raw: string): string {
   return raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, MAX_BIO_LENGTH)
@@ -221,10 +339,12 @@ export interface LocalPlayerTransform {
   isHoldingRod?: boolean
   isFishing?: boolean
   heldItemId?: string | null
+  heldItemScale?: number
   showOffAt?: number | null
   money?: number
   onlineSeconds?: number
   bio?: string
+  isOwner?: boolean
   holdingWithId?: string | null
   holdingRole?: HoldingRole | null
 }
@@ -266,10 +386,12 @@ interface PositionPacket {
   isHoldingRod?: boolean
   isFishing?: boolean
   heldItemId?: string | null
+  heldItemScale?: number
   showOffAt?: number | null
   money?: number
   onlineSeconds?: number
   bio?: string
+  isOwner?: boolean
   holdingWithId?: string | null
   holdingRole?: HoldingRole | null
 }
@@ -317,6 +439,7 @@ interface ChatPacket {
   timestamp: number
   msgId?: string
   senderName?: string
+  isOwner?: boolean
 }
 
 export interface ChatLogMessage {
@@ -326,6 +449,8 @@ export interface ChatLogMessage {
   text: string
   timestamp: number
   isSelf: boolean
+  isOwner?: boolean
+  isSystem?: boolean
 }
 
 export interface BoardGamePacket {
@@ -452,10 +577,12 @@ export const localPlayerState: LocalPlayerTransform = {
   isHoldingRod: false,
   isFishing: false,
   heldItemId: null,
+  heldItemScale: undefined,
   showOffAt: null,
   money: economyState.money,
   onlineSeconds: onlineBaseSeconds,
   bio: loadLocalBio(),
+  isOwner: loadInitialOwnerVerified(),
   holdingWithId: null,
   holdingRole: null,
 }
@@ -636,15 +763,20 @@ export function isRidingOccupiedByOther(ridingId: string): boolean {
 }
 
 export function setLocalFishingState(isHoldingRod: boolean, isFishing: boolean) {
-  if (
-    localPlayerState.isHoldingRod === isHoldingRod &&
-    localPlayerState.isFishing === isFishing
-  ) {
-    return
-  }
+  let changed =
+    localPlayerState.isHoldingRod !== isHoldingRod ||
+    localPlayerState.isFishing !== isFishing
   localPlayerState.isHoldingRod = isHoldingRod
   localPlayerState.isFishing = isFishing
-  notifyLocalUiListeners()
+  if (isHoldingRod && isSecretItemId(localPlayerState.heldItemId)) {
+    localPlayerState.heldItemId = null
+    localPlayerState.heldItemScale = undefined
+    localPlayerState.showOffAt = null
+    changed = true
+  }
+  if (changed) {
+    notifyLocalUiListeners()
+  }
 }
 
 // Live bobber world target used to orient the local player toward the cast point
@@ -973,9 +1105,14 @@ export async function sendGiftGivePacket(
   return sendGiftGiveFn(full)
 }
 
-export function setLocalHeldItemId(itemId: string | null) {
-  const changed = localPlayerState.heldItemId !== itemId
+export function setLocalHeldItemId(itemId: string | null, scale?: number) {
+  const nextScale = isSecretItemId(itemId)
+    ? Math.min(1.8, Math.max(0.25, typeof scale === 'number' && Number.isFinite(scale) ? scale : 1))
+    : undefined
+  const changed =
+    localPlayerState.heldItemId !== itemId || localPlayerState.heldItemScale !== nextScale
   localPlayerState.heldItemId = itemId
+  localPlayerState.heldItemScale = nextScale
   if (itemId) {
     localPlayerState.isHoldingRod = false
     localPlayerState.isFishing = false
@@ -985,6 +1122,106 @@ export function setLocalHeldItemId(itemId: string | null) {
   if (changed) {
     notifyLocalUiListeners()
     flushLocalStateNow()
+  }
+}
+
+export function pushLocalSystemChat(text: string) {
+  const timestamp = Date.now()
+  const id = `sys-${timestamp}-${Math.random().toString(36).slice(2, 6)}`
+  appendChatMessage(
+    {
+      id,
+      senderId: 'system',
+      senderName: 'ระบบ',
+      text,
+      timestamp,
+      isSelf: true,
+      isSystem: true,
+    },
+    id,
+  )
+}
+
+async function handleLocalSlashCommand(cleaned: string) {
+  const parts = cleaned.split(/\s+/).filter(Boolean)
+  const cmd = (parts[0] ?? '').toLowerCase()
+
+  if (cmd === '/owner') {
+    const arg = parts.slice(1).join(' ').trim()
+    if (arg.toLowerCase() === 'off') {
+      localPlayerState.isOwner = false
+      try {
+        window.localStorage.removeItem(OWNER_HASH_STORAGE_KEY)
+      } catch {
+        // Ignore storage errors
+      }
+      if (isSecretItemId(localPlayerState.heldItemId)) {
+        localPlayerState.heldItemId = null
+        localPlayerState.heldItemScale = undefined
+        localPlayerState.showOffAt = null
+      }
+      notifyLocalUiListeners()
+      flushLocalStateNow()
+      pushLocalSystemChat('ปิดโหมดเจ้าของเกมเรียบร้อย')
+      return
+    }
+    if (!arg || !EXPECTED_OWNER_HASH) {
+      pushLocalSystemChat('รหัสยืนยันไม่ถูกต้อง')
+      return
+    }
+    const hashed = (await sha256Hex(arg)).toLowerCase()
+    if (constantTimeEqual(hashed, EXPECTED_OWNER_HASH)) {
+      localPlayerState.isOwner = true
+      try {
+        window.localStorage.setItem(OWNER_HASH_STORAGE_KEY, hashed)
+      } catch {
+        // Ignore storage errors
+      }
+      notifyLocalUiListeners()
+      flushLocalStateNow()
+      pushLocalSystemChat('ยืนยันตัวตนเจ้าของเกมสำเร็จ! พิมพ์ /help เพื่อดูคำสั่งลับ')
+    } else {
+      pushLocalSystemChat('รหัสยืนยันไม่ถูกต้อง')
+    }
+    return
+  }
+
+  // All remaining slash commands require verified owner status; swallow silently if not owner
+  if (!localPlayerState.isOwner) return
+
+  if (cmd === '/help') {
+    pushLocalSystemChat(
+      'คำสั่งลับ: /spawn elephant|baby-elephant|snowman|xmas-tree|giant-fish [0.25-1.8], /spawn clear, /clear, /owner off',
+    )
+    return
+  }
+
+  if (cmd === '/clear') {
+    if (isSecretItemId(localPlayerState.heldItemId)) {
+      setLocalHeldItemId(null)
+      pushLocalSystemChat('เคลียร์ของเสกในมือแล้ว')
+    }
+    return
+  }
+
+  if (cmd === '/spawn') {
+    const sub = (parts[1] ?? '').toLowerCase()
+    if (sub === 'clear') {
+      if (isSecretItemId(localPlayerState.heldItemId)) {
+        setLocalHeldItemId(null)
+        pushLocalSystemChat('เคลียร์ของเสกในมือแล้ว')
+      }
+      return
+    }
+    const secretId = SECRET_ITEM_ALIAS_MAP[sub]
+    if (!secretId) {
+      pushLocalSystemChat('ไม่พบโมเดลนี้ (ลอง: elephant, baby-elephant, snowman, xmas-tree, giant-fish, clear)')
+      return
+    }
+    const rawScale = parts[2] !== undefined ? Number(parts[2]) : 1
+    const safeScale = Number.isFinite(rawScale) ? Math.min(1.8, Math.max(0.25, rawScale)) : 1
+    setLocalHeldItemId(secretId, safeScale)
+    pushLocalSystemChat(`เสก ${sub} (x${safeScale.toFixed(2)}) ไว้ในมือแล้ว! กด G เพื่อยกโชว์`)
   }
 }
 
@@ -1039,6 +1276,11 @@ export function setLocalAvatar(partial: Partial<AvatarConfig>) {
 export function sendLocalChat(text: string) {
   const cleaned = text.trim()
   if (!cleaned) return
+  // Intercept ALL slash commands before broadcasting publicly (never leak secrets)
+  if (cleaned.startsWith('/')) {
+    void handleLocalSlashCommand(cleaned)
+    return
+  }
   const timestamp = Date.now()
   const myId = getLocalIdentity() || 'local'
   const msgId = `${myId}-${timestamp}-${Math.random().toString(36).slice(2, 7)}`
@@ -1052,6 +1294,7 @@ export function sendLocalChat(text: string) {
       text: cleaned,
       timestamp,
       isSelf: true,
+      isOwner: Boolean(localPlayerState.isOwner),
     },
     msgId,
   )
@@ -1126,7 +1369,9 @@ export function usePlayerSync() {
     let lastSentHoldingRod = false
     let lastSentFishing = false
     let lastSentHeldItemId: string | null = null
+    let lastSentHeldItemScale: number | undefined = undefined
     let lastSentShowOffAt: number | null = null
+    let lastSentIsOwner = false
     let lastSentAt = 0
 
     // Keep local money mirrored into localPlayerState without spamming packets
@@ -1135,6 +1380,17 @@ export function usePlayerSync() {
       if (localPlayerState.money !== economyState.money) {
         localPlayerState.money = economyState.money
         localProfileVersion += 1
+      }
+      // If user equips a rod or normal inventory item, clear any ephemeral secret_* item
+      if (
+        (economyState.isHoldingRod || economyState.heldItemId) &&
+        isSecretItemId(localPlayerState.heldItemId)
+      ) {
+        localPlayerState.heldItemId = economyState.heldItemId ?? null
+        localPlayerState.heldItemScale = undefined
+        localPlayerState.showOffAt = null
+        notifyLocalUiListeners()
+        flushLocalStateNow()
       }
     })
 
@@ -1163,6 +1419,7 @@ export function usePlayerSync() {
         timestamp,
         msgId,
         senderName: localPlayerState.name || 'ผู้เล่น',
+        ...(localPlayerState.isOwner ? { isOwner: true } : {}),
       }
       const bytes = encoder.encode(JSON.stringify(packet))
       room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
@@ -1214,7 +1471,12 @@ export function usePlayerSync() {
       const isHoldingRod = Boolean(localPlayerState.isHoldingRod)
       const isFishing = Boolean(localPlayerState.isFishing)
       const heldItemId = localPlayerState.heldItemId ?? null
+      const heldItemScale = isSecretItemId(heldItemId)
+        ? localPlayerState.heldItemScale ?? 1
+        : undefined
       const showOffAt = localPlayerState.showOffAt ?? null
+      const isOwner = Boolean(localPlayerState.isOwner)
+      const ownerChanged = isOwner !== lastSentIsOwner
       const isFollowerLocked =
         Boolean(holdingWithId) && holdingRole === 'follower'
       const posMoved =
@@ -1229,6 +1491,7 @@ export function usePlayerSync() {
         profileDue ||
         onlineDue ||
         holdingChanged ||
+        ownerChanged ||
         posMoved ||
         localPlayerState.isMoving !== lastSentMoving ||
         localPlayerState.name !== lastSentName ||
@@ -1238,6 +1501,7 @@ export function usePlayerSync() {
         isHoldingRod !== lastSentHoldingRod ||
         isFishing !== lastSentFishing ||
         heldItemId !== lastSentHeldItemId ||
+        heldItemScale !== lastSentHeldItemScale ||
         showOffAt !== lastSentShowOffAt
 
       if (changed || now - lastSentAt > HEARTBEAT_MS) {
@@ -1264,6 +1528,7 @@ export function usePlayerSync() {
           ...(includeOnline
             ? { onlineSeconds: getLiveOnlineSeconds() }
             : {}),
+          ...(isOwner ? { isOwner: true } : ownerChanged ? { isOwner: false } : {}),
           holdingWithId,
           holdingRole,
           currentSeatId: seatId,
@@ -1273,11 +1538,12 @@ export function usePlayerSync() {
           isHoldingRod,
           isFishing,
           heldItemId,
+          ...(heldItemScale !== undefined ? { heldItemScale } : {}),
           showOffAt,
         }
         const bytes = encoder.encode(JSON.stringify(packet))
         room.localParticipant
-          .publishData(bytes, { reliable: force || avatarChanged || holdingChanged })
+          .publishData(bytes, { reliable: force || avatarChanged || holdingChanged || ownerChanged })
           .catch(() => {})
 
         lastSentX = localPlayerState.x
@@ -1305,7 +1571,9 @@ export function usePlayerSync() {
         lastSentHoldingRod = isHoldingRod
         lastSentFishing = isFishing
         lastSentHeldItemId = heldItemId
+        lastSentHeldItemScale = heldItemScale
         lastSentShowOffAt = showOffAt
+        lastSentIsOwner = isOwner
         lastSentAt = now
       }
     }
@@ -1493,6 +1761,10 @@ export function usePlayerSync() {
                 text: cleaned,
                 timestamp,
                 isSelf: false,
+                isOwner:
+                  typeof raw.isOwner === 'boolean'
+                    ? raw.isOwner
+                    : Boolean(existing?.isOwner),
               },
               msgId,
             )
@@ -1529,7 +1801,13 @@ export function usePlayerSync() {
         const isHoldingRod = typeof raw.isHoldingRod === 'boolean' ? raw.isHoldingRod : false
         const isFishing = typeof raw.isFishing === 'boolean' ? raw.isFishing : false
         const heldItemId = typeof raw.heldItemId === 'string' ? raw.heldItemId : null
+        const heldItemScale =
+          typeof raw.heldItemScale === 'number' && Number.isFinite(raw.heldItemScale)
+            ? Math.min(1.8, Math.max(0.25, raw.heldItemScale))
+            : undefined
         const showOffAt = typeof raw.showOffAt === 'number' ? raw.showOffAt : null
+        const isOwner =
+          typeof raw.isOwner === 'boolean' ? raw.isOwner : Boolean(existing?.isOwner)
         const money =
           typeof raw.money === 'number' && Number.isFinite(raw.money)
             ? Math.max(0, Math.floor(raw.money))
@@ -1593,10 +1871,12 @@ export function usePlayerSync() {
           isHoldingRod,
           isFishing,
           heldItemId,
+          heldItemScale,
           showOffAt,
           money,
           onlineSeconds,
           bio,
+          isOwner,
           holdingWithId,
           holdingRole,
           lastSeen: nowRecv,

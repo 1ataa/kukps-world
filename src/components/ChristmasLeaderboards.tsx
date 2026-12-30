@@ -8,6 +8,7 @@ import {
   remotePlayersMap,
 } from '../hooks/usePlayerSync'
 import { economyState } from '../hooks/useGameEconomy'
+import { drawVectorStar } from './PlayerNameSprite'
 
 // Placed in the open grass clearing directly ahead of the right dirt path (x≈14, facing +Z),
 // angled in a gentle diagonal arc toward the trail, clear of pine trees, elephants, and pink trees.
@@ -28,6 +29,7 @@ interface RankEntry {
   name: string
   value: number
   isSelf: boolean
+  isOwner?: boolean
 }
 
 function formatDuration(totalSeconds: number): string {
@@ -288,13 +290,26 @@ function drawLeaderboardCanvas(
       valFit.size,
     )
 
-    // Left name column: >= 28px gap before value column, truncated cleanly
+    // Left name column: optional owner vector star + >= 28px gap before value column
+    const starSlotW = entry.isOwner ? 34 : 0
+    if (entry.isOwner) {
+      drawVectorStar(ctx, nameLeftX + 13, cy, 13, 5.5)
+    }
     const nameFontSpec = `600 34px ${THAI_FONT}`
     ctx.font = nameFontSpec
     const labelName = entry.isSelf ? `${entry.name} (คุณ)` : entry.name
-    const maxNameW = Math.max(120, valRightX - safeValW - 28 - nameLeftX)
+    const maxNameW = Math.max(96, valRightX - safeValW - 28 - (nameLeftX + starSlotW))
     const fittedName = truncateText(ctx, labelName, maxNameW)
-    drawTextAligned(ctx, fittedName, nameLeftX, cy, 'left', nameFontSpec, '#f8fafc', 34)
+    drawTextAligned(
+      ctx,
+      fittedName,
+      nameLeftX + starSlotW,
+      cy,
+      'left',
+      nameFontSpec,
+      entry.isOwner ? '#fef3c7' : '#f8fafc',
+      34,
+    )
   })
 }
 
@@ -464,6 +479,7 @@ function LeaderboardBoard({
               ? getLiveOnlineSeconds()
               : Math.floor(economyState.money),
           isSelf: true,
+          isOwner: Boolean(localPlayerState.isOwner),
         },
       ]
 
@@ -477,6 +493,7 @@ function LeaderboardBoard({
               ? Math.floor(p.onlineSeconds ?? 0)
               : Math.floor(p.money ?? 0),
           isSelf: false,
+          isOwner: Boolean(p.isOwner),
         })
       })
 
@@ -485,8 +502,8 @@ function LeaderboardBoard({
       const sig = top
         .map((e) =>
           mode === 'online'
-            ? `${e.id}:${e.name}:${formatDuration(e.value)}`
-            : `${e.id}:${e.name}:${e.value}`,
+            ? `${e.id}:${e.name}:${e.isOwner ? 1 : 0}:${formatDuration(e.value)}`
+            : `${e.id}:${e.name}:${e.isOwner ? 1 : 0}:${e.value}`,
         )
         .join('|')
 

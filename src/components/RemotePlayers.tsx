@@ -9,6 +9,7 @@ import {
   getLocalIdentity,
   getRemotePlayerIds,
   heldLeaderPoseRef,
+  isSecretItemId,
   localPlayerState,
   remotePlayerGroupsMap,
   remotePlayersMap,
@@ -54,6 +55,12 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const [heldItemId, setHeldItemId] = useState<string | null>(
     () => remotePlayersMap.get(identity)?.heldItemId ?? null,
   )
+  const [heldItemScale, setHeldItemScale] = useState<number | undefined>(
+    () => remotePlayersMap.get(identity)?.heldItemScale,
+  )
+  const [isOwner, setIsOwner] = useState<boolean>(
+    () => Boolean(remotePlayersMap.get(identity)?.isOwner),
+  )
   const [isShowingOff, setIsShowingOff] = useState(false)
   const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState<string>('')
@@ -89,6 +96,10 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       setRemoteEmote((prev) => (prev === data.emote ? prev : data.emote))
       const nextRole = data.holdingRole ?? null
       setRemoteHoldingRole((prev) => (prev === nextRole ? prev : nextRole))
+      const nextOwner = Boolean(data.isOwner)
+      setIsOwner((prev) => (prev === nextOwner ? prev : nextOwner))
+      const nextScale = data.heldItemScale
+      setHeldItemScale((prev) => (prev === nextScale ? prev : nextScale))
     }
     checkDist()
     const id = window.setInterval(checkDist, 180)
@@ -303,9 +314,10 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     if (data.isHoldingRod !== holdingRod) setHoldingRod(Boolean(data.isHoldingRod))
     if ((data.heldItemId ?? null) !== heldItemId) setHeldItemId(data.heldItemId ?? null)
 
-    const holdingFishNow = !data.isHoldingRod && isFishItemId(data.heldItemId)
+    const holdingTwoHandNow =
+      !data.isHoldingRod && (isFishItemId(data.heldItemId) || isSecretItemId(data.heldItemId))
     const showingOffNow =
-      holdingFishNow &&
+      holdingTwoHandNow &&
       Boolean(data.showOffAt && Date.now() - data.showOffAt < SHOW_OFF_DURATION_MS)
     if (showingOffNow !== showOffActiveRef.current) {
       showOffActiveRef.current = showingOffNow
@@ -318,7 +330,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       leftArmZ = 0.16
       rightArmZ = -0.16
       if (!data.isMoving && emote !== 'sit') bob = Math.abs(Math.sin(t * 6)) * 0.08
-    } else if (holdingFishNow) {
+    } else if (holdingTwoHandNow) {
       leftArmX = -1.05
       rightArmX = -1.05
       leftArmZ = 0.22
@@ -375,6 +387,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         isHoldingRod={holdingRod}
         isFishing={fishing}
         heldItemId={heldItemId}
+        heldItemScale={heldItemScale}
         isShowingOff={isShowingOff}
         showHearts={remoteHoldingRole === 'leader' || remoteEmote === 'love'}
         heartAnchor={
@@ -384,7 +397,11 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
       {/* Name Tag (CanvasTexture sprite, hidden beyond 24 units) */}
       {!isPhotoMode && withinLabelRange && (
-        <PlayerNameSprite name={displayName || identity} position={[0, 2.52, 0]} />
+        <PlayerNameSprite
+          name={displayName || identity}
+          isOwner={isOwner}
+          position={[0, 2.52, 0]}
+        />
       )}
 
       {/* Speech Bubble */}

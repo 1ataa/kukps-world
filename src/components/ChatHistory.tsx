@@ -244,12 +244,42 @@ export default function ChatHistory() {
               style={{
                 wordBreak: 'break-word',
                 overflowWrap: 'anywhere',
+                color: m.isSystem ? '#fde68a' : undefined,
               }}
             >
-              <strong style={{ color: getSenderColor(m.senderId), fontWeight: 700 }}>
-                [{m.senderName}]
-              </strong>
-              <span>: {m.text}</span>
+              {m.isSystem ? (
+                <span style={{ fontSize: 11.5, fontStyle: 'italic' }}>
+                  [{m.senderName}] {m.text}
+                </span>
+              ) : (
+                <>
+                  {m.isOwner && (
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                      style={{
+                        display: 'inline-block',
+                        verticalAlign: '-1px',
+                        marginRight: 3,
+                      }}
+                    >
+                      <path
+                        d="M12 2.4l2.9 6.1 6.7.9-4.9 4.7 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6-4.9-4.7 6.7-.9L12 2.4z"
+                        fill="#fbbf24"
+                        stroke="#92400e"
+                        strokeWidth="1.8"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                  <strong style={{ color: m.isOwner ? '#fde68a' : getSenderColor(m.senderId), fontWeight: 700 }}>
+                    [{m.senderName}]
+                  </strong>
+                  <span>: {m.text}</span>
+                </>
+              )}
               <span
                 style={{
                   marginLeft: 5,

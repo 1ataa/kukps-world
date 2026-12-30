@@ -142,15 +142,43 @@ export function PlayerProfileModal() {
                 style={{
                   fontSize: 15,
                   fontWeight: 700,
-                  color: '#f8fafc',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  color: peer.isOwner ? '#fef3c7' : '#f8fafc',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  minWidth: 0,
                 }}
               >
-                {peer.name || targetId}
+                {peer.isOwner && (
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    aria-label="เจ้าของเกม"
+                    style={{ flexShrink: 0 }}
+                  >
+                    <path
+                      d="M12 2.4l2.9 6.1 6.7.9-4.9 4.7 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6-4.9-4.7 6.7-.9L12 2.4z"
+                      fill="#fbbf24"
+                      stroke="#92400e"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+                <span
+                  style={{
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {peer.name || targetId}
+                </span>
               </div>
-              <div style={{ fontSize: 11, color: 'rgba(203, 213, 225, 0.72)' }}>โปรไฟล์เพื่อน</div>
+              <div style={{ fontSize: 11, color: 'rgba(203, 213, 225, 0.72)' }}>
+                {peer.isOwner ? 'เจ้าของเกม' : 'โปรไฟล์เพื่อน'}
+              </div>
             </div>
           </div>
 
