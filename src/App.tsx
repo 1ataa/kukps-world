@@ -46,6 +46,8 @@ import {
   PhotoModeButton,
   SettingsButtonAndPopover,
 } from './components/SettingsModal'
+import InAppBrowserBanner from './components/InAppBrowserBanner'
+import PwaInstallModal from './components/PwaInstallModal'
 import { useAppSettings } from './hooks/useAppSettings'
 import {
   SHOW_OFF_DURATION_MS,
@@ -1596,6 +1598,8 @@ export default function App() {
 
       {/* Keep GiftInteractionHud mounted so incoming gifts are always received even in Photo Mode */}
       <GiftInteractionHud />
+      <InAppBrowserBanner />
+      <PwaInstallModal />
     </div>
   )
 }

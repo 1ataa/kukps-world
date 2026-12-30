@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Moon, Settings, Sun, Sunset, Users, Volume2, VolumeX, X } from 'lucide-react'
+import {
+  Camera,
+  Copy,
+  Download,
+  Moon,
+  Settings,
+  Sun,
+  Sunset,
+  Upload,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react'
 import {
   setMusicVolume,
   setPhotoMode,
@@ -12,10 +25,225 @@ import {
   type TimeOfDay,
 } from '../hooks/useAppSettings'
 import {
+  AVATAR_STORAGE_KEY,
+  BIO_STORAGE_KEY,
   MAX_BIO_LENGTH,
+  ONLINE_SECONDS_STORAGE_KEY,
   loadLocalBio,
+  sanitizeBio,
   setLocalBio,
 } from '../hooks/usePlayerSync'
+import {
+  INVENTORY_MAX_SLOTS,
+  INVENTORY_STORAGE_KEY,
+  MONEY_STORAGE_KEY,
+} from '../hooks/useGameEconomy'
+import { copyTextWithFallback } from './InAppBrowserBanner'
+import { usePwaInstall } from '../hooks/usePwaInstall'
+
+const TRANSFER_PREFIX = 'KUKPS1:'
+const PLAYER_NAME_KEY = 'kukps-player-name'
+
+interface TransferPayload {
+  v: 1
+  data: {
+    money?: number
+    inventory?: unknown[]
+    avatarConfig?: Record<string, unknown>
+    bio?: string
+    onlineSeconds?: number
+    playerName?: string
+  }
+}
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return window.btoa(binary)
+}
+
+function decodeUtf8Base64(b64: string): string {
+  const binary = window.atob(b64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new TextDecoder().decode(bytes)
+}
+
+export function buildTransferCode(): string {
+  const data: TransferPayload['data'] = {}
+  try {
+    const rawMoney = window.localStorage.getItem(MONEY_STORAGE_KEY)
+    if (rawMoney !== null) {
+      const m = Number(rawMoney)
+      if (Number.isFinite(m) && m >= 0) data.money = Math.floor(m)
+    }
+
+    const rawInv = window.localStorage.getItem(INVENTORY_STORAGE_KEY)
+    if (rawInv) {
+      const parsed = JSON.parse(rawInv)
+      if (Array.isArray(parsed)) data.inventory = parsed
+    }
+
+    const rawAvatar = window.localStorage.getItem(AVATAR_STORAGE_KEY)
+    if (rawAvatar) {
+      const parsed = JSON.parse(rawAvatar)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        data.avatarConfig = parsed as Record<string, unknown>
+      }
+    }
+
+    const rawBio = window.localStorage.getItem(BIO_STORAGE_KEY)
+    if (rawBio !== null) {
+      data.bio = sanitizeBio(rawBio)
+    }
+
+    const rawOnline = window.localStorage.getItem(ONLINE_SECONDS_STORAGE_KEY)
+    if (rawOnline !== null) {
+      const s = Number(rawOnline)
+      if (Number.isFinite(s) && s >= 0) data.onlineSeconds = Math.floor(s)
+    }
+
+    const rawName = window.localStorage.getItem(PLAYER_NAME_KEY)
+    if (rawName && rawName.trim()) {
+      data.playerName = rawName.trim().slice(0, 24)
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  // Strictly NEVER include kukps_owner_verified_hash in export codes
+  const payload: TransferPayload = { v: 1, data }
+  return `${TRANSFER_PREFIX}${encodeUtf8Base64(JSON.stringify(payload))}`
+}
+
+function validateAndApplyTransferCode(rawCode: string): { ok: boolean; message: string } {
+  const cleaned = rawCode.trim()
+  if (!cleaned.startsWith(TRANSFER_PREFIX)) {
+    return { ok: false, message: 'รูปแบบโค้ดไม่ถูกต้อง (ต้องขึ้นต้นด้วย KUKPS1:)' }
+  }
+
+  let parsed: unknown
+  try {
+    const b64 = cleaned.slice(TRANSFER_PREFIX.length).trim()
+    if (!b64) return { ok: false, message: 'โค้ดย้ายตัวว่างเปล่า' }
+    const jsonText = decodeUtf8Base64(b64)
+    parsed = JSON.parse(jsonText)
+  } catch {
+    return { ok: false, message: 'ถอดรหัสโค้ดไม่สำเร็จ กรุณาตรวจสอบโค้ดอีกครั้ง' }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, message: 'ข้อมูลในโค้ดไม่สมบูรณ์' }
+  }
+
+  const obj = parsed as { v?: unknown; data?: unknown }
+  if (obj.v !== 1 || !obj.data || typeof obj.data !== 'object' || Array.isArray(obj.data)) {
+    return { ok: false, message: 'เวอร์ชันโค้ดไม่รองรับ' }
+  }
+
+  const d = obj.data as Record<string, unknown>
+
+  // Validate every present field before writing anything to localStorage
+  let validMoney: number | undefined
+  if (d.money !== undefined) {
+    if (typeof d.money !== 'number' || !Number.isFinite(d.money) || d.money < 0) {
+      return { ok: false, message: 'ค่าเงินในโค้ดไม่ถูกต้อง' }
+    }
+    validMoney = Math.floor(d.money)
+  }
+
+  let validInventory: unknown[] | undefined
+  if (d.inventory !== undefined) {
+    if (!Array.isArray(d.inventory)) {
+      return { ok: false, message: 'ข้อมูลกระเป๋าในโค้ดไม่ถูกต้อง' }
+    }
+    const okItems = d.inventory.every(
+      (item) =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        !Array.isArray(item) &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        typeof (item as { quantity?: unknown }).quantity === 'number' &&
+        Number.isFinite((item as { quantity: number }).quantity) &&
+        (item as { quantity: number }).quantity > 0,
+    )
+    if (!okItems) {
+      return { ok: false, message: 'รายการของในกระเป๋าไม่ถูกต้อง' }
+    }
+    validInventory = d.inventory.slice(0, INVENTORY_MAX_SLOTS)
+  }
+
+  let validAvatar: Record<string, unknown> | undefined
+  if (d.avatarConfig !== undefined) {
+    if (
+      !d.avatarConfig ||
+      typeof d.avatarConfig !== 'object' ||
+      Array.isArray(d.avatarConfig)
+    ) {
+      return { ok: false, message: 'ข้อมูลชุดแต่งตัวไม่ถูกต้อง' }
+    }
+    validAvatar = d.avatarConfig as Record<string, unknown>
+  }
+
+  let validBio: string | undefined
+  if (d.bio !== undefined) {
+    if (typeof d.bio !== 'string') {
+      return { ok: false, message: 'ข้อมูลแนะนำตัว (Bio) ไม่ถูกต้อง' }
+    }
+    validBio = sanitizeBio(d.bio)
+  }
+
+  let validOnlineSeconds: number | undefined
+  if (d.onlineSeconds !== undefined) {
+    if (
+      typeof d.onlineSeconds !== 'number' ||
+      !Number.isFinite(d.onlineSeconds) ||
+      d.onlineSeconds < 0
+    ) {
+      return { ok: false, message: 'ข้อมูลเวลาออนไลน์ไม่ถูกต้อง' }
+    }
+    validOnlineSeconds = Math.floor(d.onlineSeconds)
+  }
+
+  let validPlayerName: string | undefined
+  if (d.playerName !== undefined) {
+    if (typeof d.playerName !== 'string') {
+      return { ok: false, message: 'ชื่อผู้เล่นไม่ถูกต้อง' }
+    }
+    const trimmed = d.playerName.trim().slice(0, 24)
+    if (trimmed) validPlayerName = trimmed
+  }
+
+  try {
+    if (validMoney !== undefined) {
+      window.localStorage.setItem(MONEY_STORAGE_KEY, String(validMoney))
+    }
+    if (validInventory !== undefined) {
+      window.localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(validInventory))
+    }
+    if (validAvatar !== undefined) {
+      window.localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(validAvatar))
+    }
+    if (validBio !== undefined) {
+      window.localStorage.setItem(BIO_STORAGE_KEY, validBio)
+    }
+    if (validOnlineSeconds !== undefined) {
+      window.localStorage.setItem(ONLINE_SECONDS_STORAGE_KEY, String(validOnlineSeconds))
+    }
+    if (validPlayerName !== undefined) {
+      window.localStorage.setItem(PLAYER_NAME_KEY, validPlayerName)
+    }
+  } catch {
+    return { ok: false, message: 'บันทึกข้อมูลลงเครื่องไม่สำเร็จ' }
+  }
+
+  return { ok: true, message: 'กู้คืนสำเร็จ กำลังรีโหลด...' }
+}
 
 const TIME_OPTIONS: Array<{ id: TimeOfDay; label: string; icon: typeof Sun }> = [
   { id: 'day', label: 'กลางวัน', icon: Sun },
@@ -210,10 +438,34 @@ export function PhotoModeButton() {
 
 export function SettingsButtonAndPopover() {
   const s = useAppSettings()
+  const { isStandalone, triggerInstall } = usePwaInstall()
   const [bioDraft, setBioDraft] = useState<string>(() => loadLocalBio())
+  const [exportCode, setExportCode] = useState<string>('')
+  const [exportNotice, setExportNotice] = useState<string | null>(null)
+  const [importInput, setImportInput] = useState<string>('')
+  const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null)
 
   const musicPct = s.musicMuted ? 0 : Math.round(s.musicVolume * 100)
   const voicePct = s.voiceMuted ? 0 : Math.round(s.voiceVolume * 100)
+
+  const handleExport = () => {
+    const code = buildTransferCode()
+    setExportCode(code)
+    void copyTextWithFallback(code).then((ok) => {
+      setExportNotice(ok ? 'คัดลอกโค้ดแล้ว' : 'สร้างโค้ดแล้ว (แตะค้างเพื่อคัดลอก)')
+      window.setTimeout(() => setExportNotice(null), 2600)
+    })
+  }
+
+  const handleImport = () => {
+    const res = validateAndApplyTransferCode(importInput)
+    setImportStatus({ ok: res.ok, text: res.message })
+    if (res.ok) {
+      window.setTimeout(() => {
+        window.location.reload()
+      }, 650)
+    }
+  }
 
   return (
     <div style={{ position: 'relative' }} onPointerDown={(e) => e.stopPropagation()}>
@@ -238,7 +490,9 @@ export function SettingsButtonAndPopover() {
             top: 44,
             right: 0,
             zIndex: 280,
-            width: 'min(264px, calc(100vw - 24px))',
+            width: 'min(276px, calc(100vw - 24px))',
+            maxHeight: '78dvh',
+            overflowY: 'auto',
             padding: 14,
             borderRadius: 16,
             background: 'rgba(255, 252, 248, 0.96)',
@@ -250,6 +504,7 @@ export function SettingsButtonAndPopover() {
             flexDirection: 'column',
             gap: 12,
             color: '#1f2937',
+            touchAction: 'pan-y',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -461,6 +716,174 @@ export function SettingsButtonAndPopover() {
               }}
             />
           </div>
+
+          {/* Character Transfer / Backup (Export & Import) */}
+          <div style={{ borderTop: '1px solid rgba(15, 23, 42, 0.08)', paddingTop: 10 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: '#374151', marginBottom: 6 }}>
+              ย้ายตัวละคร / สำรองข้อมูล
+            </div>
+
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                handleExport()
+              }}
+              style={{
+                width: '100%',
+                height: 32,
+                borderRadius: 10,
+                border: '1px solid rgba(16, 185, 129, 0.45)',
+                background: '#ecfdf5',
+                color: '#047857',
+                fontSize: 11.5,
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 5,
+                cursor: 'pointer',
+              }}
+            >
+              {exportNotice ? <Copy size={13} /> : <Download size={13} />}
+              <span>{exportNotice || 'คัดลอกโค้ดย้ายตัว'}</span>
+            </button>
+
+            {exportCode && (
+              <textarea
+                readOnly
+                value={exportCode}
+                aria-label="โค้ดย้ายตัวละคร"
+                className="text-base"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  ;(e.target as HTMLTextAreaElement).select()
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                rows={2}
+                style={{
+                  marginTop: 6,
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: 9,
+                  border: '1px solid #cbd5e1',
+                  background: '#f8fafc',
+                  color: '#334155',
+                  fontSize: 16,
+                  resize: 'none',
+                  outline: 'none',
+                  boxSizing: 'border-box',
+                  wordBreak: 'break-all',
+                }}
+              />
+            )}
+
+            <div style={{ fontSize: 11, fontWeight: 600, color: '#64748b', marginTop: 8, marginBottom: 4 }}>
+              นำเข้าโค้ดย้ายตัว
+            </div>
+            <textarea
+              value={importInput}
+              onChange={(e) => {
+                setImportInput(e.target.value)
+                if (importStatus) setImportStatus(null)
+              }}
+              placeholder="วางโค้ด KUKPS1:... ที่นี่"
+              aria-label="นำเข้าโค้ดย้ายตัว"
+              className="text-base"
+              onKeyDown={(e) => e.stopPropagation()}
+              onKeyUp={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              rows={2}
+              style={{
+                width: '100%',
+                padding: '6px 8px',
+                borderRadius: 9,
+                border: '1px solid rgba(2, 132, 199, 0.35)',
+                background: '#ffffff',
+                color: '#1f2937',
+                fontSize: 16,
+                resize: 'none',
+                outline: 'none',
+                boxSizing: 'border-box',
+                wordBreak: 'break-all',
+              }}
+            />
+
+            {importStatus && (
+              <div
+                style={{
+                  marginTop: 4,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: importStatus.ok ? '#047857' : '#dc2626',
+                }}
+              >
+                {importStatus.text}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                handleImport()
+              }}
+              style={{
+                marginTop: 6,
+                width: '100%',
+                height: 32,
+                borderRadius: 10,
+                border: 'none',
+                background: '#0284c7',
+                color: '#ffffff',
+                fontSize: 11.5,
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 5,
+                cursor: 'pointer',
+              }}
+            >
+              <Upload size={13} />
+              <span>กู้คืนข้อมูล</span>
+            </button>
+          </div>
+
+          {/* Install App / Add to Home Screen (hidden in standalone PWA) */}
+          {!isStandalone && (
+            <div style={{ borderTop: '1px solid rgba(15, 23, 42, 0.08)', paddingTop: 10 }}>
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setSettingsOpen(false)
+                  void triggerInstall()
+                }}
+                style={{
+                  width: '100%',
+                  height: 34,
+                  borderRadius: 10,
+                  border: '1px solid rgba(16, 185, 129, 0.45)',
+                  background: '#059669',
+                  color: '#ffffff',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  cursor: 'pointer',
+                }}
+              >
+                <Download size={14} />
+                <span>ติดตั้งแอป / เพิ่มไปจอโฮม</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
