@@ -12,9 +12,13 @@ const PAD_X = 44
 const MIN_W = 180
 const MAX_W = 640
 const BASE_SPRITE_H = 0.34
-// Safety multiplier for iOS Safari CoreText Thai rendering wider than measureText()
-const THAI_WIDTH_SAFETY = 1.12
 const FONT_SPEC = `600 ${FONT_SIZE}px -apple-system, 'Sukhumvit Set', 'Noto Sans Thai', 'Thonburi', system-ui, sans-serif`
+
+function measureThaiWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  const m = ctx.measureText(text)
+  const bboxW = (m.actualBoundingBoxLeft ?? 0) + (m.actualBoundingBoxRight ?? 0)
+  return Math.ceil(Math.max(m.width, bboxW) * 1.12)
+}
 
 function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -37,37 +41,41 @@ function drawRoundedRectPath(
   ctx.closePath()
 }
 
-function renderNameCanvas(canvas: HTMLCanvasElement, rawName: string): { width: number; height: number } {
+function renderNameCanvas(
+  canvas: HTMLCanvasElement,
+  rawName: string,
+  fixedWidth?: number,
+): { width: number; height: number } {
   const ctx = canvas.getContext('2d')
   if (!ctx) return { width: MIN_W, height: CANVAS_H }
 
   // Step 1: Measure with exact font before sizing canvas (1:1 pixels, no DPR scaling)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.direction = 'ltr'
   ctx.font = FONT_SPEC
 
-  const maxTextW = MAX_W - PAD_X * 2
+  const maxAllowedW = fixedWidth ?? MAX_W
+  const maxTextW = maxAllowedW - PAD_X * 2
   let displayName = (rawName || 'ผู้เล่น').trim() || 'ผู้เล่น'
-  if (ctx.measureText(displayName).width * THAI_WIDTH_SAFETY > maxTextW) {
-    while (
-      displayName.length > 1 &&
-      ctx.measureText(`${displayName}...`).width * THAI_WIDTH_SAFETY > maxTextW
-    ) {
+  if (measureThaiWidth(ctx, displayName) > maxTextW) {
+    while (displayName.length > 1 && measureThaiWidth(ctx, `${displayName}...`) > maxTextW) {
       displayName = displayName.slice(0, -1)
     }
     displayName = `${displayName}...`
   }
 
-  const measuredW = ctx.measureText(displayName).width
-  const W = Math.min(MAX_W, Math.max(MIN_W, Math.ceil(measuredW * THAI_WIDTH_SAFETY) + PAD_X * 2))
+  const safeW = measureThaiWidth(ctx, displayName)
+  const W = fixedWidth ?? Math.min(MAX_W, Math.max(MIN_W, safeW + PAD_X * 2))
   const H = CANVAS_H
 
   // Step 2: Set canvas dimensions BEFORE drawing (resets context state)
   if (canvas.width !== W) canvas.width = W
   if (canvas.height !== H) canvas.height = H
 
-  // Step 3: Reset transform, clear, and re-apply font/alignment after resize
+  // Step 3: Reset transform, clear, and enforce LTR
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, W, H)
+  ctx.direction = 'ltr'
 
   // Capsule background + subtle border on the exact same canvas
   const pillH = H - 28
@@ -78,12 +86,24 @@ function renderNameCanvas(canvas: HTMLCanvasElement, rawName: string): { width: 
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
   ctx.stroke()
 
-  // Centered white text with strict maxWidth inside horizontal padding
+  // Step 4: Re-set font/align/baseline immediately before 3-arg fillText.
+  // Use manual left-aligned coordinates (no textAlign:'center' and no 4th maxWidth arg)
+  // to completely bypass iOS Safari WebKit's Thai alignment/maxWidth shift bug.
   ctx.font = FONT_SPEC
   ctx.fillStyle = '#ffffff'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(displayName, W / 2, H / 2 + 2, W - PAD_X * 2)
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+
+  const m = ctx.measureText(displayName)
+  const bboxW = (m.actualBoundingBoxLeft ?? 0) + (m.actualBoundingBoxRight ?? 0)
+  const visualW = Math.max(m.width, bboxW)
+  const ascent = m.actualBoundingBoxAscent ?? 0
+  const descent = m.actualBoundingBoxDescent ?? 0
+  const drawX = Math.max(PAD_X * 0.5, Math.round((W - visualW) / 2))
+  const drawY =
+    ascent > 0 ? Math.round(H / 2 + (ascent - descent) / 2) : Math.round(H / 2 + FONT_SIZE * 0.34)
+
+  ctx.fillText(displayName, drawX, drawY)
 
   return { width: W, height: H }
 }
@@ -94,7 +114,7 @@ export default function PlayerNameSprite({
   name,
   position = [0, 2.52, 0],
 }: PlayerNameSpriteProps) {
-  const { canvas, texture, material, scaleW } = useMemo(() => {
+  const { canvas, texture, material, scaleW, canvasW } = useMemo(() => {
     const c = document.createElement('canvas')
     const { width, height } = renderNameCanvas(c, name)
     const tex = new THREE.CanvasTexture(c)
@@ -119,6 +139,7 @@ export default function PlayerNameSprite({
       texture: tex,
       material: mat,
       scaleW: BASE_SPRITE_H * (width / height),
+      canvasW: width,
     }
   }, [name])
 
@@ -127,7 +148,7 @@ export default function PlayerNameSprite({
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {
         if (cancelled) return
-        renderNameCanvas(canvas, name)
+        renderNameCanvas(canvas, name, canvasW)
         texture.needsUpdate = true
       })
     }
@@ -136,7 +157,7 @@ export default function PlayerNameSprite({
       texture.dispose()
       material.dispose()
     }
-  }, [canvas, material, name, texture])
+  }, [canvas, canvasW, material, name, texture])
 
   return (
     <sprite

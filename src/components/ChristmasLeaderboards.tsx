@@ -16,8 +16,6 @@ export const LEADERBOARD_RICH_POS: [number, number, number] = [17.3, 0, 35.4]
 export const FLOATING_PWA_SIGN_POS: [number, number, number] = [19.9, 0, 34.2]
 
 const THAI_FONT = "-apple-system, 'Sukhumvit Set', 'Noto Sans Thai', 'Thonburi', system-ui, sans-serif"
-// Safety multiplier for iOS Safari CoreText Thai rendering wider than measureText()
-const THAI_WIDTH_SAFETY = 1.12
 
 // Fixed 1:1 pixel canvas dimensions matching planeGeometry aspect ratios (no DPR scaling)
 const LB_W = 1024
@@ -48,8 +46,46 @@ function formatMoneyShort(amount: number): string {
   return `${n.toLocaleString()} ฿`
 }
 
-function measureSafeWidth(ctx: CanvasRenderingContext2D, text: string): number {
-  return ctx.measureText(text).width * THAI_WIDTH_SAFETY
+function measureThaiWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  const m = ctx.measureText(text)
+  const bboxW = (m.actualBoundingBoxLeft ?? 0) + (m.actualBoundingBoxRight ?? 0)
+  return Math.ceil(Math.max(m.width, bboxW) * 1.12)
+}
+
+/**
+ * Draws text using explicit left-aligned coordinates and 3-arg fillText (NO 4th maxWidth arg,
+ * NO textAlign:'center'/'right') to completely eliminate iOS Safari WebKit's Thai alignment shift bug.
+ */
+function drawTextAligned(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  anchorX: number,
+  centerY: number,
+  align: 'left' | 'center' | 'right',
+  fontSpec: string,
+  color: string,
+  fallbackFontPx: number,
+) {
+  ctx.direction = 'ltr'
+  ctx.font = fontSpec
+  ctx.fillStyle = color
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+
+  const m = ctx.measureText(text)
+  const bboxW = (m.actualBoundingBoxLeft ?? 0) + (m.actualBoundingBoxRight ?? 0)
+  const visualW = Math.max(m.width, bboxW)
+  const ascent = m.actualBoundingBoxAscent ?? 0
+  const descent = m.actualBoundingBoxDescent ?? 0
+
+  let drawX = anchorX
+  if (align === 'center') drawX = anchorX - visualW / 2
+  else if (align === 'right') drawX = anchorX - visualW
+
+  const drawY =
+    ascent > 0 ? centerY + (ascent - descent) / 2 : centerY + fallbackFontPx * 0.34
+
+  ctx.fillText(text, Math.round(drawX), Math.round(drawY))
 }
 
 function drawRoundedRect(
@@ -74,54 +110,55 @@ function drawRoundedRect(
 }
 
 function truncateText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
-  if (measureSafeWidth(ctx, text) <= maxW) return text
+  if (measureThaiWidth(ctx, text) <= maxW) return text
   let out = text
-  while (out.length > 1 && measureSafeWidth(ctx, `${out}...`) > maxW) {
+  while (out.length > 1 && measureThaiWidth(ctx, `${out}...`) > maxW) {
     out = out.slice(0, -1)
   }
   return `${out}...`
 }
 
-function fitFontSize(
+function fitFontSpec(
   ctx: CanvasRenderingContext2D,
   text: string,
   weight: number,
   startPx: number,
   minPx: number,
   maxW: number,
-): number {
+): { fontSpec: string; size: number } {
   let size = startPx
-  ctx.font = `${weight} ${size}px ${THAI_FONT}`
-  while (size > minPx && measureSafeWidth(ctx, text) > maxW) {
+  let fontSpec = `${weight} ${size}px ${THAI_FONT}`
+  ctx.font = fontSpec
+  while (size > minPx && measureThaiWidth(ctx, text) > maxW) {
     size -= 2
-    ctx.font = `${weight} ${size}px ${THAI_FONT}`
+    fontSpec = `${weight} ${size}px ${THAI_FONT}`
+    ctx.font = fontSpec
   }
-  return size
+  return { fontSpec, size }
 }
 
-function wrapText(
+function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
-  x: number,
-  startY: number,
+  fontSpec: string,
   maxWidth: number,
-  lineHeight: number,
   maxLines = 2,
-): number {
+): string[] {
+  ctx.font = fontSpec
   const words = text.split(' ')
   const lines: string[] = []
   let current = ''
 
   for (const word of words) {
     const candidate = current ? `${current} ${word}` : word
-    if (measureSafeWidth(ctx, candidate) <= maxWidth) {
+    if (measureThaiWidth(ctx, candidate) <= maxWidth) {
       current = candidate
     } else {
       if (current) lines.push(current)
-      if (measureSafeWidth(ctx, word) > maxWidth) {
+      if (measureThaiWidth(ctx, word) > maxWidth) {
         let chunk = ''
         for (const ch of word) {
-          if (measureSafeWidth(ctx, chunk + ch) > maxWidth && chunk) {
+          if (measureThaiWidth(ctx, chunk + ch) > maxWidth && chunk) {
             lines.push(chunk)
             chunk = ch
           } else {
@@ -136,15 +173,9 @@ function wrapText(
   }
   if (current) lines.push(current)
 
-  const count = Math.min(lines.length, maxLines)
-  for (let i = 0; i < count; i++) {
-    const line =
-      i === maxLines - 1 && lines.length > maxLines
-        ? truncateText(ctx, lines[i], maxWidth)
-        : lines[i]
-    ctx.fillText(line, x, startY + i * lineHeight, maxWidth)
-  }
-  return count
+  return lines.slice(0, maxLines).map((line, i) =>
+    i === maxLines - 1 && lines.length > maxLines ? truncateText(ctx, line, maxWidth) : line,
+  )
 }
 
 function drawLeaderboardCanvas(
@@ -155,24 +186,26 @@ function drawLeaderboardCanvas(
   entries: RankEntry[],
   formatValue: (v: number) => string,
 ) {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-
   const W = LB_W
   const H = LB_H
+  // Step 1: Set canvas width/height BEFORE touching ctx
   if (canvas.width !== W) canvas.width = W
   if (canvas.height !== H) canvas.height = H
 
-  // Reset transform & clear every redraw (no DPR scaling)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  // Step 2: Reset transform, clear, enforce LTR (no DPR scaling)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, W, H)
+  ctx.direction = 'ltr'
 
   const PAD_X = Math.round(W * 0.08) // 82px left & right outer margin (8%)
   const cardW = W - PAD_X * 2
   const cardRight = W - PAD_X
   const cardPadX = 28
   const valRightX = cardRight - cardPadX
-  const maxValW = Math.round(W * 0.30) // 307px dedicated right value column
+  const maxValW = Math.round(W * 0.30) // 307px right value column
   const badgeCenterX = PAD_X + 46
   const nameLeftX = PAD_X + 94
 
@@ -184,18 +217,13 @@ function drawLeaderboardCanvas(
   ctx.fillStyle = accent
   ctx.fillRect(0, 0, W, 146)
 
-  // Header title (strictly centered, auto-fit inside W - PAD_X * 2)
-  fitFontSize(ctx, title, 700, 52, 34, cardW)
-  ctx.fillStyle = '#ffffff'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(title, W / 2, 73, cardW)
+  // Header title (strictly centered via manual left-aligned coordinate)
+  const titleFit = fitFontSpec(ctx, title, 700, 52, 32, cardW)
+  drawTextAligned(ctx, title, W / 2, 73, 'center', titleFit.fontSpec, '#ffffff', titleFit.size)
 
-  // Subtitle (strictly centered, auto-fit inside W - PAD_X * 2)
-  fitFontSize(ctx, subtitle, 600, 28, 20, cardW)
-  ctx.fillStyle = '#94a3b8'
-  ctx.textAlign = 'center'
-  ctx.fillText(subtitle, W / 2, 196, cardW)
+  // Subtitle (strictly centered)
+  const subFit = fitFontSpec(ctx, subtitle, 600, 28, 20, cardW)
+  drawTextAligned(ctx, subtitle, W / 2, 196, 'center', subFit.fontSpec, '#94a3b8', subFit.size)
 
   const medals = ['#facc15', '#e2e8f0', '#fb923c']
   const startY = 246
@@ -203,10 +231,16 @@ function drawLeaderboardCanvas(
   const cardH = 98
 
   if (entries.length === 0) {
-    ctx.font = `600 38px ${THAI_FONT}`
-    ctx.fillStyle = '#cbd5e1'
-    ctx.textAlign = 'center'
-    ctx.fillText('ยังไม่มีข้อมูลผู้เล่น', W / 2, H / 2, cardW)
+    drawTextAligned(
+      ctx,
+      'ยังไม่มีข้อมูลผู้เล่น',
+      W / 2,
+      H / 2,
+      'center',
+      `600 38px ${THAI_FONT}`,
+      '#cbd5e1',
+      38,
+    )
     return
   }
 
@@ -227,43 +261,57 @@ function drawLeaderboardCanvas(
     ctx.fillStyle = badgeColor
     ctx.fill()
 
-    ctx.font = `800 30px ${THAI_FONT}`
-    ctx.fillStyle = idx < 3 ? '#0f172a' : '#f8fafc'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(String(idx + 1), badgeCenterX, cy + 1)
+    drawTextAligned(
+      ctx,
+      String(idx + 1),
+      badgeCenterX,
+      cy,
+      'center',
+      `800 30px ${THAI_FONT}`,
+      idx < 3 ? '#0f172a' : '#f8fafc',
+      30,
+    )
 
-    // Right value column: strictly textAlign = 'right', auto-shrink font if wider than maxValW
+    // Right value column: auto-shrink font to fit maxValW, right-aligned via manual X
     const valStr = formatValue(entry.value)
-    fitFontSize(ctx, valStr, 700, 34, 22, maxValW)
-    const safeValW = Math.min(measureSafeWidth(ctx, valStr), maxValW)
-    ctx.fillStyle = idx === 0 ? '#fde047' : '#a7f3d0'
-    ctx.textAlign = 'right'
-    ctx.fillText(valStr, valRightX, cy + 1, maxValW)
+    const valFit = fitFontSpec(ctx, valStr, 700, 34, 22, maxValW)
+    ctx.font = valFit.fontSpec
+    const safeValW = Math.min(measureThaiWidth(ctx, valStr), maxValW)
+    drawTextAligned(
+      ctx,
+      valStr,
+      valRightX,
+      cy,
+      'right',
+      valFit.fontSpec,
+      idx === 0 ? '#fde047' : '#a7f3d0',
+      valFit.size,
+    )
 
-    // Left name column: strictly textAlign = 'left', >= 28px gap before value column
-    ctx.font = `600 34px ${THAI_FONT}`
-    ctx.fillStyle = '#f8fafc'
-    ctx.textAlign = 'left'
+    // Left name column: >= 28px gap before value column, truncated cleanly
+    const nameFontSpec = `600 34px ${THAI_FONT}`
+    ctx.font = nameFontSpec
     const labelName = entry.isSelf ? `${entry.name} (คุณ)` : entry.name
     const maxNameW = Math.max(120, valRightX - safeValW - 28 - nameLeftX)
     const fittedName = truncateText(ctx, labelName, maxNameW)
-    ctx.fillText(fittedName, nameLeftX, cy + 1, maxNameW)
+    drawTextAligned(ctx, fittedName, nameLeftX, cy, 'left', nameFontSpec, '#f8fafc', 34)
   })
 }
 
 function drawPwaSignCanvas(canvas: HTMLCanvasElement) {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-
   const W = PWA_W
   const H = PWA_H
+  // Step 1: Set canvas width/height BEFORE touching ctx
   if (canvas.width !== W) canvas.width = W
   if (canvas.height !== H) canvas.height = H
 
-  // Reset transform & clear every redraw (no DPR scaling)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  // Step 2: Reset transform, clear, enforce LTR (no DPR scaling)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, W, H)
+  ctx.direction = 'ltr'
 
   const PAD_X = Math.round(W * 0.08) // 82px left & right outer margin (8%)
   const cardW = W - PAD_X * 2
@@ -277,20 +325,17 @@ function drawPwaSignCanvas(canvas: HTMLCanvasElement) {
   ctx.fillStyle = '#059669'
   ctx.fillRect(0, 0, W, 130)
 
-  // Header title (centered + auto-fit)
+  // Header title (centered via manual X)
   const titleText = 'เพิ่มเว็บลงหน้าจอโฮม'
-  fitFontSize(ctx, titleText, 700, 46, 32, cardW)
-  ctx.fillStyle = '#ffffff'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(titleText, W / 2, 65, cardW)
+  const titleFit = fitFontSpec(ctx, titleText, 700, 46, 30, cardW)
+  drawTextAligned(ctx, titleText, W / 2, 65, 'center', titleFit.fontSpec, '#ffffff', titleFit.size)
 
-  // Subtitle (centered + auto-fit inside W - PAD_X * 2)
+  // Subtitle (centered + auto-fit inside cardW)
   const subtitleText = 'เล่นเต็มจอลื่นๆ เหมือนแอป ไม่เกะกะแถบเบราว์เซอร์'
-  fitFontSize(ctx, subtitleText, 600, 28, 20, cardW)
-  ctx.fillStyle = '#a7f3d0'
-  ctx.textAlign = 'center'
-  ctx.fillText(subtitleText, W / 2, 178, cardW)
+  const subFit = fitFontSpec(ctx, subtitleText, 600, 28, 18, cardW)
+  drawTextAligned(ctx, subtitleText, W / 2, 178, 'center', subFit.fontSpec, '#a7f3d0', subFit.size)
+
+  const bodyFont = `600 28px ${THAI_FONT}`
 
   // iOS Card
   const card1Y = 224
@@ -302,32 +347,35 @@ function drawPwaSignCanvas(canvas: HTMLCanvasElement) {
   ctx.strokeStyle = 'rgba(96, 165, 250, 0.5)'
   ctx.stroke()
 
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'middle'
-  fitFontSize(ctx, 'iOS / iPadOS (Safari)', 700, 36, 26, innerTextW)
-  ctx.fillStyle = '#93c5fd'
-  ctx.fillText('iOS / iPadOS (Safari)', PAD_X + innerPadX, card1Y + 48, innerTextW)
+  const iosTitleFit = fitFontSpec(ctx, 'iOS / iPadOS (Safari)', 700, 36, 24, innerTextW)
+  drawTextAligned(
+    ctx,
+    'iOS / iPadOS (Safari)',
+    PAD_X + innerPadX,
+    card1Y + 48,
+    'left',
+    iosTitleFit.fontSpec,
+    '#93c5fd',
+    iosTitleFit.size,
+  )
 
-  ctx.font = `600 28px ${THAI_FONT}`
-  ctx.fillStyle = '#f1f5f9'
-  const iosLine1Count = wrapText(
-    ctx,
-    '1. แตะปุ่มแชร์ (ลูกศรขึ้น) ใน Safari',
-    PAD_X + innerPadX,
-    card1Y + 104,
-    innerTextW,
-    38,
-    2,
-  )
-  wrapText(
-    ctx,
-    '2. เลือก "เพิ่มไปยังหน้าจอโฮม"',
-    PAD_X + innerPadX,
-    card1Y + 104 + iosLine1Count * 46,
-    innerTextW,
-    38,
-    2,
-  )
+  const iosStep1 = wrapTextLines(ctx, '1. แตะปุ่มแชร์ (ลูกศรขึ้น) ใน Safari', bodyFont, innerTextW, 2)
+  iosStep1.forEach((line, i) => {
+    drawTextAligned(ctx, line, PAD_X + innerPadX, card1Y + 104 + i * 38, 'left', bodyFont, '#f1f5f9', 28)
+  })
+  const iosStep2 = wrapTextLines(ctx, '2. เลือก "เพิ่มไปยังหน้าจอโฮม"', bodyFont, innerTextW, 2)
+  iosStep2.forEach((line, i) => {
+    drawTextAligned(
+      ctx,
+      line,
+      PAD_X + innerPadX,
+      card1Y + 104 + iosStep1.length * 46 + i * 38,
+      'left',
+      bodyFont,
+      '#f1f5f9',
+      28,
+    )
+  })
 
   // Android Card
   const card2Y = 484
@@ -338,32 +386,35 @@ function drawPwaSignCanvas(canvas: HTMLCanvasElement) {
   ctx.strokeStyle = 'rgba(52, 211, 153, 0.5)'
   ctx.stroke()
 
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'middle'
-  fitFontSize(ctx, 'Android (Chrome)', 700, 36, 26, innerTextW)
-  ctx.fillStyle = '#6ee7b7'
-  ctx.fillText('Android (Chrome)', PAD_X + innerPadX, card2Y + 48, innerTextW)
+  const andTitleFit = fitFontSpec(ctx, 'Android (Chrome)', 700, 36, 24, innerTextW)
+  drawTextAligned(
+    ctx,
+    'Android (Chrome)',
+    PAD_X + innerPadX,
+    card2Y + 48,
+    'left',
+    andTitleFit.fontSpec,
+    '#6ee7b7',
+    andTitleFit.size,
+  )
 
-  ctx.font = `600 28px ${THAI_FONT}`
-  ctx.fillStyle = '#f1f5f9'
-  const andLine1Count = wrapText(
-    ctx,
-    '1. แตะเมนู ⋮ (มุมขวาบน) ใน Chrome',
-    PAD_X + innerPadX,
-    card2Y + 104,
-    innerTextW,
-    38,
-    2,
-  )
-  wrapText(
-    ctx,
-    '2. เลือก "เพิ่มลงในหน้าจอหลัก"',
-    PAD_X + innerPadX,
-    card2Y + 104 + andLine1Count * 46,
-    innerTextW,
-    38,
-    2,
-  )
+  const andStep1 = wrapTextLines(ctx, '1. แตะเมนู ⋮ (มุมขวาบน) ใน Chrome', bodyFont, innerTextW, 2)
+  andStep1.forEach((line, i) => {
+    drawTextAligned(ctx, line, PAD_X + innerPadX, card2Y + 104 + i * 38, 'left', bodyFont, '#f1f5f9', 28)
+  })
+  const andStep2 = wrapTextLines(ctx, '2. เลือก "เพิ่มลงในหน้าจอหลัก"', bodyFont, innerTextW, 2)
+  andStep2.forEach((line, i) => {
+    drawTextAligned(
+      ctx,
+      line,
+      PAD_X + innerPadX,
+      card2Y + 104 + andStep1.length * 46 + i * 38,
+      'left',
+      bodyFont,
+      '#f1f5f9',
+      28,
+    )
+  })
 }
 
 function LeaderboardBoard({
