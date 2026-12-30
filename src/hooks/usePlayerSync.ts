@@ -146,6 +146,7 @@ export interface LocalPlayerTransform {
   isHoldingRod?: boolean
   isFishing?: boolean
   heldItemId?: string | null
+  showOffAt?: number | null
 }
 
 export interface RemotePlayerState extends LocalPlayerTransform {
@@ -183,6 +184,7 @@ interface PositionPacket {
   isHoldingRod?: boolean
   isFishing?: boolean
   heldItemId?: string | null
+  showOffAt?: number | null
 }
 
 interface ChatPacket {
@@ -241,7 +243,10 @@ export const localPlayerState: LocalPlayerTransform = {
   isHoldingRod: false,
   isFishing: false,
   heldItemId: null,
+  showOffAt: null,
 }
+
+export const SHOW_OFF_DURATION_MS = 2500
 
 export let localPlayerIdentity = ''
 
@@ -484,11 +489,20 @@ export function setLocalHeldItemId(itemId: string | null) {
   if (itemId) {
     localPlayerState.isHoldingRod = false
     localPlayerState.isFishing = false
+  } else {
+    localPlayerState.showOffAt = null
   }
   if (changed) {
     notifyLocalUiListeners()
     flushLocalStateNow()
   }
+}
+
+export function triggerLocalShowOff() {
+  if (!localPlayerState.heldItemId) return
+  localPlayerState.showOffAt = Date.now()
+  notifyLocalUiListeners()
+  flushLocalStateNow()
 }
 
 export function getRemotePlayerIds(): string[] {
@@ -591,6 +605,7 @@ export function usePlayerSync() {
     let lastSentHoldingRod = false
     let lastSentFishing = false
     let lastSentHeldItemId: string | null = null
+    let lastSentShowOffAt: number | null = null
     let lastSentAt = 0
 
     sendChatFn = (text: string) => {
@@ -636,6 +651,7 @@ export function usePlayerSync() {
       const isHoldingRod = Boolean(localPlayerState.isHoldingRod)
       const isFishing = Boolean(localPlayerState.isFishing)
       const heldItemId = localPlayerState.heldItemId ?? null
+      const showOffAt = localPlayerState.showOffAt ?? null
       const changed =
         force ||
         Math.abs(dx) > 0.015 ||
@@ -650,7 +666,8 @@ export function usePlayerSync() {
         occupiedAt !== lastSentOccupiedAt ||
         isHoldingRod !== lastSentHoldingRod ||
         isFishing !== lastSentFishing ||
-        heldItemId !== lastSentHeldItemId
+        heldItemId !== lastSentHeldItemId ||
+        showOffAt !== lastSentShowOffAt
 
       if (changed || now - lastSentAt > HEARTBEAT_MS) {
         const packet: PositionPacket = {
@@ -670,6 +687,7 @@ export function usePlayerSync() {
           isHoldingRod,
           isFishing,
           heldItemId,
+          showOffAt,
         }
         const bytes = encoder.encode(JSON.stringify(packet))
         room.localParticipant.publishData(bytes, { reliable: false }).catch(() => {})
@@ -687,6 +705,7 @@ export function usePlayerSync() {
         lastSentHoldingRod = isHoldingRod
         lastSentFishing = isFishing
         lastSentHeldItemId = heldItemId
+        lastSentShowOffAt = showOffAt
         lastSentAt = now
       }
     }
@@ -797,6 +816,7 @@ export function usePlayerSync() {
         const isHoldingRod = typeof raw.isHoldingRod === 'boolean' ? raw.isHoldingRod : false
         const isFishing = typeof raw.isFishing === 'boolean' ? raw.isFishing : false
         const heldItemId = typeof raw.heldItemId === 'string' ? raw.heldItemId : null
+        const showOffAt = typeof raw.showOffAt === 'number' ? raw.showOffAt : null
         const avatarChanged =
           Boolean(existing) && JSON.stringify(existing?.avatar) !== JSON.stringify(avatar)
 
@@ -819,6 +839,7 @@ export function usePlayerSync() {
           isHoldingRod,
           isFishing,
           heldItemId,
+          showOffAt,
           lastSeen: Date.now(),
         })
 

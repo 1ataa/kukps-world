@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react'
-import { Backpack, Coins, Fish, ShoppingBag, X } from 'lucide-react'
+import { Backpack, Coins, Fish, ShoppingBag, Sparkles, X } from 'lucide-react'
 import {
   INVENTORY_MAX_SLOTS,
   RARITY_META,
   clearLastCatch,
   economyState,
+  isFishItemId,
   sellAllFish,
   sellInventoryItem,
   setFishShopOpen,
   setInventoryOpen,
   subscribeEconomy,
-  toggleHoldGift,
+  toggleHoldItem,
   toggleHoldRod,
   type EconomyState,
 } from '../hooks/useGameEconomy'
 import { isNearPondEdge, triggerFishingAction } from './FishingWorld'
-import { localPlayerState } from '../hooks/usePlayerSync'
+import { localPlayerState, triggerLocalShowOff } from '../hooks/usePlayerSync'
+import { useAppSettings } from '../hooks/useAppSettings'
 
 function useEconomySnapshot(): EconomyState {
   const [, setTick] = useState(0)
@@ -152,6 +154,63 @@ export function FishingActionButton() {
       }}
     >
       <span>{isCasting ? '⏳ กำลังรอปลา... (แตะเพื่อยกเลิก)' : '🎣 ตกปลา (F)'}</span>
+    </button>
+  )
+}
+
+export function FishShowOffButton() {
+  const eco = useEconomySnapshot()
+  const { isPhotoMode } = useAppSettings()
+  const holdingFish = !eco.isHoldingRod && isFishItemId(eco.heldItemId)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (e.code === 'KeyG' && holdingFish && !isPhotoMode) {
+        e.preventDefault()
+        triggerLocalShowOff()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [holdingFish, isPhotoMode])
+
+  if (!holdingFish || isPhotoMode) return null
+
+  return (
+    <button
+      type="button"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        triggerLocalShowOff()
+      }}
+      style={{
+        position: 'fixed',
+        bottom: 72,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 92,
+        height: 40,
+        padding: '0 18px',
+        borderRadius: 999,
+        border: '1.5px solid #f59e0b',
+        background: 'rgba(255, 251, 235, 0.96)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        color: '#b45309',
+        fontSize: 13.5,
+        fontWeight: 800,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        cursor: 'pointer',
+        boxShadow: '0 8px 24px rgba(245, 158, 11, 0.24)',
+      }}
+    >
+      <Sparkles size={16} />
+      <span>โชว์ปลา (G)</span>
     </button>
   )
 }
@@ -349,7 +408,9 @@ export function InventoryModal() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {eco.inventory.map((item) => {
               const isGift = item.category === 'gift'
-              const isHeld = isGift && eco.heldItemId === item.id
+              const isFish = !isGift && isFishItemId(item.id)
+              const canHold = isGift || isFish
+              const isHeld = canHold && eco.heldItemId === item.id
               const meta = RARITY_META[item.rarity]
               return (
                 <div
@@ -357,7 +418,7 @@ export function InventoryModal() {
                   style={{
                     padding: '9px 12px',
                     borderRadius: 12,
-                    background: isHeld ? '#fdf2f8' : '#ffffff',
+                    background: isHeld ? (isGift ? '#fdf2f8' : '#ecfdf5') : '#ffffff',
                     border: `1.5px solid ${isGift ? '#f472b6' : meta.border}`,
                     display: 'flex',
                     alignItems: 'center',
@@ -395,16 +456,16 @@ export function InventoryModal() {
                     </div>
                   </div>
 
-                  {isGift && (
+                  {canHold && (
                     <button
                       type="button"
-                      onClick={() => toggleHoldGift(item.id)}
+                      onClick={() => toggleHoldItem(item.id)}
                       style={{
                         padding: '5px 12px',
                         borderRadius: 999,
-                        border: '1px solid #ec4899',
-                        background: isHeld ? '#ec4899' : '#ffffff',
-                        color: isHeld ? '#ffffff' : '#be185d',
+                        border: `1px solid ${isGift ? '#ec4899' : '#059669'}`,
+                        background: isHeld ? (isGift ? '#ec4899' : '#059669') : '#ffffff',
+                        color: isHeld ? '#ffffff' : (isGift ? '#be185d' : '#047857'),
                         fontSize: 11.5,
                         fontWeight: 700,
                         cursor: 'pointer',

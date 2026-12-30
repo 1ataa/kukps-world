@@ -1,6 +1,8 @@
 import type { RefObject } from 'react'
 import type * as THREE from 'three'
 import { DEFAULT_AVATAR, type AvatarConfig } from '../hooks/usePlayerSync'
+import { isFishItemId } from '../hooks/useGameEconomy'
+import HeldFishModel from './HeldFishModel'
 
 interface AvatarMeshProps {
   avatar: AvatarConfig
@@ -12,6 +14,7 @@ interface AvatarMeshProps {
   isHoldingRod?: boolean
   isFishing?: boolean
   heldItemId?: string | null
+  isShowingOff?: boolean
 }
 
 function HeldGiftMesh({ itemId }: { itemId: string }) {
@@ -138,7 +141,10 @@ export default function AvatarMesh({
   isHoldingRod = false,
   isFishing = false,
   heldItemId = null,
+  isShowingOff = false,
 }: AvatarMeshProps) {
+  const isHoldingFish = !isHoldingRod && isFishItemId(heldItemId)
+  const isHoldingGift = !isHoldingRod && Boolean(heldItemId) && !isHoldingFish
   const shirtStyle = avatar.shirtStyle ?? DEFAULT_AVATAR.shirtStyle
   const bottomStyle = avatar.bottomStyle ?? DEFAULT_AVATAR.bottomStyle
   const showTie = avatar.showTie ?? DEFAULT_AVATAR.showTie
@@ -374,8 +380,13 @@ export default function AvatarMesh({
             </mesh>
           </group>
         )}
-        {!isHoldingRod && heldItemId && <HeldGiftMesh itemId={heldItemId} />}
+        {isHoldingGift && heldItemId && <HeldGiftMesh itemId={heldItemId} />}
       </group>
+
+      {/* Two-hand held fish centered between both palms (or raised overhead when showing off) */}
+      {isHoldingFish && heldItemId && (
+        <HeldFishModel fishId={heldItemId} isShowingOff={isShowingOff} />
+      )}
 
       {/* Head */}
       <mesh position={[0, 1.66, 0]} castShadow receiveShadow>

@@ -4,12 +4,14 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import {
   DEFAULT_AVATAR,
+  SHOW_OFF_DURATION_MS,
   getRemotePlayerIds,
   remotePlayersMap,
   subscribeRemoteChat,
   subscribeRemoteRoster,
   type AvatarConfig,
 } from '../hooks/usePlayerSync'
+import { isFishItemId } from '../hooks/useGameEconomy'
 import AvatarMesh from './AvatarMesh'
 import { useAppSettings } from '../hooks/useAppSettings'
 
@@ -41,6 +43,8 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const [heldItemId, setHeldItemId] = useState<string | null>(
     () => remotePlayersMap.get(identity)?.heldItemId ?? null,
   )
+  const [isShowingOff, setIsShowingOff] = useState(false)
+  const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState<string>('')
 
   const targetPos = useMemo(() => new THREE.Vector3(), [])
@@ -129,7 +133,27 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     if (data.isHoldingRod !== holdingRod) setHoldingRod(Boolean(data.isHoldingRod))
     if ((data.heldItemId ?? null) !== heldItemId) setHeldItemId(data.heldItemId ?? null)
 
-    if (!data.isMoving && data.isFishing) {
+    const holdingFishNow = !data.isHoldingRod && isFishItemId(data.heldItemId)
+    const showingOffNow =
+      holdingFishNow &&
+      Boolean(data.showOffAt && Date.now() - data.showOffAt < SHOW_OFF_DURATION_MS)
+    if (showingOffNow !== showOffActiveRef.current) {
+      showOffActiveRef.current = showingOffNow
+      setIsShowingOff(showingOffNow)
+    }
+
+    if (showingOffNow) {
+      leftArmX = -2.85
+      rightArmX = -2.85
+      leftArmZ = 0.16
+      rightArmZ = -0.16
+      if (!data.isMoving && emote !== 'sit') bob = Math.abs(Math.sin(t * 6)) * 0.08
+    } else if (holdingFishNow) {
+      leftArmX = -1.05
+      rightArmX = -1.05
+      leftArmZ = 0.22
+      rightArmZ = -0.22
+    } else if (!data.isMoving && data.isFishing) {
       rightArmX = -0.82 + Math.sin(t * 2.5) * 0.04
       rightArmZ = -0.06
     } else if (!data.isMoving && (data.isHoldingRod || data.heldItemId) && emote === 'idle') {
@@ -166,6 +190,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         isHoldingRod={holdingRod}
         isFishing={fishing}
         heldItemId={heldItemId}
+        isShowingOff={isShowingOff}
       />
 
       {/* Name Tag */}

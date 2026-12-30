@@ -22,11 +22,13 @@ import {
 import {
   CatchToast,
   FishShopModal,
+  FishShowOffButton,
   FishingActionButton,
   InventoryButton,
   InventoryModal,
   MoneyBadge,
 } from './components/EconomyHud'
+import { isFishItemId } from './hooks/useGameEconomy'
 import ChristmasCabinZone, { isBlockedByChristmasZone } from './components/ChristmasCabinZone'
 import {
   GiftInteractionHud,
@@ -43,6 +45,7 @@ import {
 } from './components/SettingsModal'
 import { useAppSettings } from './hooks/useAppSettings'
 import {
+  SHOW_OFF_DURATION_MS,
   activeBobberTarget,
   clearLocalOccupancy,
   localPlayerState,
@@ -767,6 +770,8 @@ function PlayerCharacter() {
   const [isHoldingRod, setIsHoldingRod] = useState(Boolean(localPlayerState.isHoldingRod))
   const [isFishing, setIsFishing] = useState(Boolean(localPlayerState.isFishing))
   const [heldItemId, setHeldItemId] = useState<string | null>(localPlayerState.heldItemId ?? null)
+  const [isShowingOff, setIsShowingOff] = useState(false)
+  const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState('')
   const [htmlReady, setHtmlReady] = useState(false)
 
@@ -1103,7 +1108,29 @@ function PlayerCharacter() {
       player.position.y = 0
     }
 
-    if (!isMoving && localPlayerState.isFishing) {
+    const holdingFishNow =
+      !localPlayerState.isHoldingRod && isFishItemId(localPlayerState.heldItemId)
+    const showingOffNow =
+      holdingFishNow &&
+      Boolean(localPlayerState.showOffAt && Date.now() - localPlayerState.showOffAt < SHOW_OFF_DURATION_MS)
+    if (showingOffNow !== showOffActiveRef.current) {
+      showOffActiveRef.current = showingOffNow
+      setIsShowingOff(showingOffNow)
+    }
+
+    if (showingOffNow) {
+      leftArmX = -2.85
+      rightArmX = -2.85
+      leftArmZ = 0.16
+      rightArmZ = -0.16
+      if (!isMoving && emote !== 'sit') bob = Math.abs(Math.sin(t * 6)) * 0.08
+    } else if (holdingFishNow) {
+      // Two-hand hold pose at chest level (works while standing, walking, or sitting)
+      leftArmX = -1.05
+      rightArmX = -1.05
+      leftArmZ = 0.22
+      rightArmZ = -0.22
+    } else if (!isMoving && localPlayerState.isFishing) {
       rightArmX = -0.82 + Math.sin(t * 2.5) * 0.04
       rightArmZ = -0.06
     } else if (!isMoving && (localPlayerState.isHoldingRod || localPlayerState.heldItemId) && emote === 'idle') {
@@ -1165,6 +1192,7 @@ function PlayerCharacter() {
         isHoldingRod={isHoldingRod}
         isFishing={isFishing}
         heldItemId={heldItemId}
+        isShowingOff={isShowingOff}
       />
 
       {/* Name Tag */}
@@ -1363,6 +1391,7 @@ export default function App() {
       {!isPhotoMode && (
         <>
           <FishingActionButton />
+          <FishShowOffButton />
           <CatchToast />
           <OccupancyToast />
           <BoardGameModal />

@@ -107,6 +107,23 @@ export const FISH_TABLE: Record<FishRarity, { weight: number; items: FishDef[] }
   },
 }
 
+const ALL_FISH_LIST: FishDef[] = [
+  ...FISH_TABLE.common.items,
+  ...FISH_TABLE.uncommon.items,
+  ...FISH_TABLE.rare.items,
+  ...FISH_TABLE.legendary.items,
+]
+
+const FISH_ID_SET = new Set<string>(ALL_FISH_LIST.map((f) => f.id))
+
+export function getFishDef(id: string): FishDef | undefined {
+  return ALL_FISH_LIST.find((f) => f.id === id)
+}
+
+export function isFishItemId(id: string | null | undefined): boolean {
+  return Boolean(id && FISH_ID_SET.has(id))
+}
+
 const TOTAL_RARITY_WEIGHT = Object.values(FISH_TABLE).reduce((sum, entry) => sum + entry.weight, 0)
 
 export function rollCatch(): CatchResult {
@@ -252,7 +269,7 @@ export function toggleHoldRod() {
   notify()
 }
 
-export function toggleHoldGift(itemId: string) {
+export function toggleHoldItem(itemId: string) {
   const owned = economyState.inventory.find((i) => i.id === itemId && i.quantity > 0)
   if (!owned) return
   if (economyState.heldItemId === itemId) {
@@ -266,6 +283,8 @@ export function toggleHoldGift(itemId: string) {
   }
   notify()
 }
+
+export const toggleHoldGift = toggleHoldItem
 
 export function setInventoryOpen(open: boolean) {
   economyState.inventoryOpen = open
@@ -442,10 +461,15 @@ export function sellInventoryItem(itemId: string, sellQty = 1): number {
   const earned = qty * item.price
 
   const next = [...economyState.inventory]
-  if (item.quantity - qty <= 0) {
+  const remainingQty = item.quantity - qty
+  if (remainingQty <= 0) {
     next.splice(idx, 1)
+    if (economyState.heldItemId === itemId) {
+      economyState.heldItemId = null
+      writeStorage(HELD_ITEM_STORAGE_KEY, '')
+    }
   } else {
-    next[idx] = { ...item, quantity: item.quantity - qty }
+    next[idx] = { ...item, quantity: remainingQty }
   }
   economyState.inventory = next
   economyState.money = Math.max(0, economyState.money + earned)
@@ -467,6 +491,10 @@ export function sellAllFish(): number {
   }
   if (total <= 0) return 0
   economyState.inventory = remaining
+  if (isFishItemId(economyState.heldItemId)) {
+    economyState.heldItemId = null
+    writeStorage(HELD_ITEM_STORAGE_KEY, '')
+  }
   economyState.money = Math.max(0, economyState.money + total)
   writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(remaining))
   writeStorage(MONEY_STORAGE_KEY, String(economyState.money))
