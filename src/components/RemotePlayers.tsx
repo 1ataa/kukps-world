@@ -4,7 +4,10 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import {
   DEFAULT_AVATAR,
+  HAND_HOLD_SIDE_OFFSET,
   SHOW_OFF_DURATION_MS,
+  getHandHoldFollowerPos,
+  getLocalIdentity,
   getRemotePlayerIds,
   localPlayerState,
   remotePlayersMap,
@@ -97,22 +100,47 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     })
   }, [identity])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const group = groupRef.current
     const data = remotePlayersMap.get(identity)
     if (!group || !data) return
 
     const dt = Math.min(delta, 0.05)
-    targetPos.set(data.x, data.y, data.z)
-    group.position.lerp(targetPos, Math.min(1, dt * 10))
 
-    let angleDiff = data.rotationY - group.rotation.y
+    // Deterministic rigid kinematics: if this remote player is a Follower holding hands,
+    // compute their render pose directly from their Leader (local player or another remote player)
+    let targetYaw = data.rotationY
+    let effectiveMoving = data.isMoving
+    let lerpRate = 10
+
+    if (data.holdingRole === 'follower' && data.holdingWithId) {
+      const myId = getLocalIdentity()
+      const leaderIsLocal = Boolean(myId && data.holdingWithId === myId)
+      const leader = leaderIsLocal
+        ? localPlayerState
+        : remotePlayersMap.get(data.holdingWithId)
+      if (leader) {
+        const locked = getHandHoldFollowerPos(leader.x, leader.y, leader.z, leader.rotationY)
+        targetPos.set(locked.x, locked.y, locked.z)
+        targetYaw = locked.rotationY
+        effectiveMoving = leader.isMoving
+        lerpRate = leaderIsLocal ? 24 : 16
+      } else {
+        targetPos.set(data.x, data.y, data.z)
+      }
+    } else {
+      targetPos.set(data.x, data.y, data.z)
+    }
+
+    group.position.lerp(targetPos, Math.min(1, dt * lerpRate))
+
+    let angleDiff = targetYaw - group.rotation.y
     while (angleDiff > Math.PI) angleDiff -= Math.PI * 2
     while (angleDiff < -Math.PI) angleDiff += Math.PI * 2
-    group.rotation.y += angleDiff * Math.min(1, dt * 10)
+    group.rotation.y += angleDiff * Math.min(1, dt * lerpRate)
 
     const emote = data.emote
-    if (data.isMoving) {
+    if (effectiveMoving) {
       walkPhaseRef.current += dt * 9.5
       emoteTimeRef.current = 0
     } else {
@@ -131,7 +159,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     let rightArmZ = 0
     let leftArmZ = 0
 
-    if (data.isMoving) {
+    if (effectiveMoving) {
       const swing = Math.sin(walkPhaseRef.current) * 0.65
       bob = Math.abs(Math.sin(walkPhaseRef.current)) * 0.1
       leftLegX = swing
@@ -191,13 +219,13 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     }
 
     if (data.holdingWithId) {
-      const holdSwing = data.isMoving ? Math.sin(walkPhaseRef.current) * 0.14 : Math.sin(t * 2.4) * 0.05
+      const holdBob = Math.sin(state.clock.elapsedTime * 5) * 0.06
       if (data.holdingRole === 'leader') {
-        rightArmX = -0.42 + holdSwing
-        rightArmZ = 0.58
+        rightArmX = -0.38 + holdBob
+        rightArmZ = 0.12
       } else if (data.holdingRole === 'follower') {
-        leftArmX = -0.42 + holdSwing
-        leftArmZ = -0.58
+        leftArmX = -0.38 + holdBob
+        leftArmZ = -0.12
       }
     }
 
@@ -280,7 +308,9 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         isShowingOff={isShowingOff}
         showHearts={remoteHoldingRole === 'leader' || remoteEmote === 'love'}
         heartAnchor={
-          remoteHoldingRole === 'leader' ? [0.48, 1.15, 0.2] : [0, 1.55, 0.38]
+          remoteHoldingRole === 'leader'
+            ? [HAND_HOLD_SIDE_OFFSET / 2, 0.92, 0.22]
+            : [0, 1.55, 0.38]
         }
       />
 

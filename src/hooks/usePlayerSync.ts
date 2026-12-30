@@ -352,12 +352,46 @@ const HEARTBEAT_MS = 1500
 const AVATAR_HEARTBEAT_MS = 3000
 const PROFILE_SYNC_DEBOUNCE_MS = 1500
 const ONLINE_SYNC_INTERVAL_MS = 35000
-const ONLINE_SAVE_INTERVAL_MS = 25000
+const ONLINE_SAVE_INTERVAL_MS = 15000
 const PROXIMITY_MIN_DIST = 3
 const PROXIMITY_MAX_DIST = 18
 
+// Computed from AvatarMesh geometry (torso width 0.74–0.78, shoulder ±0.50, arm width 0.22):
+// at 1.12 units, torsos never clip and inner hands meet cleanly at midpoint (+0.56).
+export const HAND_HOLD_SIDE_OFFSET = 1.12
+
+export function getHandHoldFollowerPos(
+  leaderX: number,
+  leaderY: number,
+  leaderZ: number,
+  leaderYaw: number,
+): { x: number; y: number; z: number; rotationY: number } {
+  return {
+    x: leaderX + Math.cos(leaderYaw) * HAND_HOLD_SIDE_OFFSET,
+    y: leaderY,
+    z: leaderZ - Math.sin(leaderYaw) * HAND_HOLD_SIDE_OFFSET,
+    rotationY: leaderYaw,
+  }
+}
+
 let localAvatarVersion = 1
 let localProfileVersion = 1
+
+// Accurate cross-session online time tracking (baseSeconds + wall-clock elapsed)
+const onlineBaseSeconds = loadOnlineSeconds()
+const onlineSessionStartMs = Date.now()
+
+export function getLiveOnlineSeconds(): number {
+  const elapsed = Math.max(0, Math.floor((Date.now() - onlineSessionStartMs) / 1000))
+  return onlineBaseSeconds + elapsed
+}
+
+export function persistOnlineSecondsNow(): number {
+  const current = Math.max(loadOnlineSeconds(), getLiveOnlineSeconds())
+  localPlayerState.onlineSeconds = current
+  saveOnlineSeconds(current)
+  return current
+}
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -383,7 +417,7 @@ export const localPlayerState: LocalPlayerTransform = {
   heldItemId: null,
   showOffAt: null,
   money: economyState.money,
-  onlineSeconds: loadOnlineSeconds(),
+  onlineSeconds: onlineBaseSeconds,
   bio: loadLocalBio(),
   holdingWithId: null,
   holdingRole: null,
@@ -811,7 +845,7 @@ export function setLocalBio(rawBio: string) {
 }
 
 export function getLocalOnlineSeconds(): number {
-  return localPlayerState.onlineSeconds ?? 0
+  return getLiveOnlineSeconds()
 }
 
 export function getLocalIdentity(): string {
@@ -1067,20 +1101,21 @@ export function usePlayerSync() {
       }
     })
 
-    // Accumulate online seconds in memory; persist to localStorage every ~25s
-    let lastSavedOnlineAt = Date.now()
-    const onlineTickId = window.setInterval(() => {
-      localPlayerState.onlineSeconds = (localPlayerState.onlineSeconds ?? 0) + 1
-      const now = Date.now()
-      if (now - lastSavedOnlineAt >= ONLINE_SAVE_INTERVAL_MS) {
-        lastSavedOnlineAt = now
-        saveOnlineSeconds(localPlayerState.onlineSeconds)
-      }
-    }, 1000)
+    // Persist accumulated online seconds every ~15s and immediately on hidden/pagehide (iOS Safari safe)
+    localPlayerState.onlineSeconds = getLiveOnlineSeconds()
+    const onlineSaveId = window.setInterval(() => {
+      persistOnlineSecondsNow()
+    }, ONLINE_SAVE_INTERVAL_MS)
 
-    const onPageHideSave = () => {
-      saveOnlineSeconds(localPlayerState.onlineSeconds ?? 0)
+    const onVisibilitySave = () => {
+      if (document.visibilityState === 'hidden') {
+        persistOnlineSecondsNow()
+      }
     }
+    const onPageHideSave = () => {
+      persistOnlineSecondsNow()
+    }
+    document.addEventListener('visibilitychange', onVisibilitySave)
     window.addEventListener('pagehide', onPageHideSave)
 
     sendChatFn = (text: string, msgId: string, timestamp: number) => {
@@ -1185,7 +1220,7 @@ export function usePlayerSync() {
               }
             : {}),
           ...(includeOnline
-            ? { onlineSeconds: Math.floor(localPlayerState.onlineSeconds ?? 0) }
+            ? { onlineSeconds: getLiveOnlineSeconds() }
             : {}),
           holdingWithId,
           holdingRole,
@@ -1618,9 +1653,10 @@ export function usePlayerSync() {
       unsubSettings()
       unsubEconomy()
       window.clearInterval(timerId)
-      window.clearInterval(onlineTickId)
+      window.clearInterval(onlineSaveId)
+      document.removeEventListener('visibilitychange', onVisibilitySave)
       window.removeEventListener('pagehide', onPageHideSave)
-      saveOnlineSeconds(localPlayerState.onlineSeconds ?? 0)
+      persistOnlineSecondsNow()
       clearIncomingHandHoldReq()
       if (localPlayerState.holdingWithId) {
         localPlayerState.holdingWithId = null

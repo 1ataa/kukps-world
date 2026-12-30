@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  getLiveOnlineSeconds,
   getLocalIdentity,
   localPlayerState,
   remotePlayersMap,
@@ -62,9 +63,17 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxW: number)
   return `${out}…`
 }
 
+function formatMoneyShort(amount: number): string {
+  const n = Math.max(0, Math.floor(amount))
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M ฿`
+  if (n >= 100_000) return `${(n / 1_000).toFixed(1)}k ฿`
+  return `${n.toLocaleString()} ฿`
+}
+
 function drawLeaderboardCanvas(
   canvas: HTMLCanvasElement,
   title: string,
+  subtitle: string,
   accent: string,
   entries: RankEntry[],
   formatValue: (v: number) => string,
@@ -73,6 +82,13 @@ function drawLeaderboardCanvas(
   if (!ctx) return
   const w = canvas.width
   const h = canvas.height
+  const padX = Math.round(w * 0.065) // ~33px left & right outer margin
+  const rowW = w - padX * 2
+  const innerPad = 16
+  const valRightX = w - padX - innerPad
+  const maxValW = Math.round(rowW * 0.34)
+  const badgeCenterX = padX + 28
+  const nameLeftX = padX + 56
 
   // Deep slate card background for high readability across day/sunset/night
   ctx.fillStyle = '#0f172a'
@@ -80,23 +96,23 @@ function drawLeaderboardCanvas(
 
   // Subtle top accent banner
   ctx.fillStyle = accent
-  ctx.fillRect(0, 0, w, 96)
+  ctx.fillRect(0, 0, w, 92)
 
   // Header title
-  ctx.font = `700 32px ${THAI_FONT}`
+  ctx.font = `700 31px ${THAI_FONT}`
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(title, w / 2, 48)
+  ctx.fillText(title, w / 2, 46, w - padX * 2)
 
   // Subtitle
-  ctx.font = `600 18px ${THAI_FONT}`
+  ctx.font = `600 17px ${THAI_FONT}`
   ctx.fillStyle = '#94a3b8'
-  ctx.fillText('อันดับในห้องตอนนี้ (Top 6)', w / 2, 124)
+  ctx.fillText(subtitle, w / 2, 122, w - padX * 2)
 
   const medals = ['#facc15', '#e2e8f0', '#fb923c']
-  const startY = 156
-  const rowH = 72
+  const startY = 152
+  const rowH = 74
 
   if (entries.length === 0) {
     ctx.font = `600 24px ${THAI_FONT}`
@@ -107,7 +123,7 @@ function drawLeaderboardCanvas(
 
   entries.slice(0, 6).forEach((entry, idx) => {
     const ry = startY + idx * rowH
-    drawRoundedRect(ctx, 24, ry, w - 48, 60, 14)
+    drawRoundedRect(ctx, padX, ry, rowW, 60, 14)
     ctx.fillStyle = entry.isSelf ? 'rgba(16, 185, 129, 0.24)' : 'rgba(30, 41, 59, 0.88)'
     ctx.fill()
     ctx.lineWidth = entry.isSelf ? 2 : 1
@@ -117,31 +133,32 @@ function drawLeaderboardCanvas(
     // Rank badge
     const badgeColor = medals[idx] ?? '#64748b'
     ctx.beginPath()
-    ctx.arc(58, ry + 30, 18, 0, Math.PI * 2)
+    ctx.arc(badgeCenterX, ry + 30, 16, 0, Math.PI * 2)
     ctx.fillStyle = badgeColor
     ctx.fill()
 
-    ctx.font = `800 20px ${THAI_FONT}`
+    ctx.font = `800 19px ${THAI_FONT}`
     ctx.fillStyle = idx < 3 ? '#0f172a' : '#f8fafc'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(String(idx + 1), 58, ry + 31)
+    ctx.fillText(String(idx + 1), badgeCenterX, ry + 31)
 
-    // Value (right-aligned)
+    // Value (right-aligned with guaranteed margin & maxWidth clamp)
     const valStr = formatValue(entry.value)
-    ctx.font = `700 22px ${THAI_FONT}`
+    ctx.font = `700 21px ${THAI_FONT}`
     ctx.fillStyle = idx === 0 ? '#fde047' : '#a7f3d0'
     ctx.textAlign = 'right'
-    ctx.fillText(valStr, w - 40, ry + 31)
-    const valW = ctx.measureText(valStr).width
+    const measuredValW = Math.min(ctx.measureText(valStr).width, maxValW)
+    ctx.fillText(valStr, valRightX, ry + 31, maxValW)
 
-    // Player name (left-aligned)
-    ctx.font = `600 23px ${THAI_FONT}`
+    // Player name (left-aligned, truncated with >=20px gap before value column)
+    ctx.font = `600 21px ${THAI_FONT}`
     ctx.fillStyle = '#f8fafc'
     ctx.textAlign = 'left'
     const labelName = entry.isSelf ? `${entry.name} (คุณ)` : entry.name
-    const maxNameW = Math.max(80, w - 150 - valW)
-    ctx.fillText(truncateText(ctx, labelName, maxNameW), 88, ry + 31)
+    const maxNameW = Math.max(72, valRightX - measuredValW - 20 - nameLeftX)
+    const fittedName = truncateText(ctx, labelName, maxNameW)
+    ctx.fillText(fittedName, nameLeftX, ry + 31, maxNameW)
   })
 }
 
@@ -245,7 +262,7 @@ function LeaderboardBoard({
           name: localPlayerState.name || 'ผู้เล่น',
           value:
             mode === 'online'
-              ? Math.floor(localPlayerState.onlineSeconds ?? 0)
+              ? getLiveOnlineSeconds()
               : Math.floor(economyState.money),
           isSelf: true,
         },
@@ -280,9 +297,10 @@ function LeaderboardBoard({
       drawLeaderboardCanvas(
         canvas,
         title,
+        mode === 'online' ? 'เวลาสะสม (ผู้เล่นในห้องนี้)' : 'ยอดเงินตอนนี้ (ผู้เล่นในห้องนี้)',
         accent,
         top,
-        mode === 'online' ? formatDuration : (v) => `${v.toLocaleString()} ฿`,
+        mode === 'online' ? formatDuration : formatMoneyShort,
       )
       texture.needsUpdate = true
     }

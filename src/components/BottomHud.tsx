@@ -134,25 +134,9 @@ export default function BottomHud() {
         <div ref={menuWrapRef} style={{ position: 'relative' }}>
           {emoteMenuOpen && (
             <div
+              className="emote-popover"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
-              style={{
-                position: 'absolute',
-                bottom: 34,
-                right: 0,
-                zIndex: 250,
-                width: 214,
-                padding: 8,
-                borderRadius: 14,
-                background: 'rgba(15, 23, 42, 0.78)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.16)',
-                boxShadow: '0 10px 28px rgba(0, 0, 0, 0.28)',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 5,
-              }}
             >
               {EMOTE_OPTIONS.map((opt) => {
                 const active = emote === opt.id

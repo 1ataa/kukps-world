@@ -48,9 +48,11 @@ import {
 } from './components/SettingsModal'
 import { useAppSettings } from './hooks/useAppSettings'
 import {
+  HAND_HOLD_SIDE_OFFSET,
   SHOW_OFF_DURATION_MS,
   activeBobberTarget,
   clearLocalOccupancy,
+  getHandHoldFollowerPos,
   localPlayerState,
   pendingSeatTarget,
   remotePlayersMap,
@@ -981,7 +983,7 @@ function PlayerCharacter() {
     camera.lookAt(startPos.x - 1.5, 1.4, startPos.z - 6)
   }, [camera, startPos])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const player = playerRef.current
     if (!player) return
     const dt = Math.min(delta, 0.05)
@@ -1019,23 +1021,18 @@ function PlayerCharacter() {
         if (localPlayerState.emote !== 'idle') {
           setLocalEmote('idle')
         }
-        // Walk side-by-side on leader's right hand (~0.92 units offset)
-        const offsetX = Math.cos(leader.rotationY) * 0.92
-        const offsetZ = -Math.sin(leader.rotationY) * 0.92
-        const goalX = THREE.MathUtils.clamp(leader.x + offsetX, -WORLD_LIMIT_X, WORLD_LIMIT_X)
-        const goalZ = THREE.MathUtils.clamp(
-          leader.z + offsetZ,
-          WORLD_LIMIT_Z_MIN,
-          WORLD_LIMIT_Z_MAX,
-        )
+        // Rigid side-by-side kinematics anchored to Leader's live position & yaw
+        const locked = getHandHoldFollowerPos(leader.x, leader.y, leader.z, leader.rotationY)
+        const goalX = THREE.MathUtils.clamp(locked.x, -WORLD_LIMIT_X, WORLD_LIMIT_X)
+        const goalZ = THREE.MathUtils.clamp(locked.z, WORLD_LIMIT_Z_MIN, WORLD_LIMIT_Z_MAX)
         const prevX = player.position.x
         const prevZ = player.position.z
-        player.position.x = THREE.MathUtils.lerp(player.position.x, goalX, Math.min(1, dt * 8.5))
-        player.position.z = THREE.MathUtils.lerp(player.position.z, goalZ, Math.min(1, dt * 8.5))
-        player.position.y = THREE.MathUtils.lerp(player.position.y, leader.y, Math.min(1, dt * 10))
-        targetRotationY.current = leader.rotationY
+        player.position.x = THREE.MathUtils.lerp(player.position.x, goalX, Math.min(1, dt * 18))
+        player.position.z = THREE.MathUtils.lerp(player.position.z, goalZ, Math.min(1, dt * 18))
+        player.position.y = THREE.MathUtils.lerp(player.position.y, locked.y, Math.min(1, dt * 18))
+        targetRotationY.current = locked.rotationY
         const stepDist = Math.hypot(player.position.x - prevX, player.position.z - prevZ)
-        isMoving = leader.isMoving || stepDist > 0.012
+        isMoving = leader.isMoving || stepDist > 0.01
         if (isMoving) {
           walkPhaseRef.current += dt * 9.5
           emoteTimeRef.current = 0
@@ -1187,15 +1184,15 @@ function PlayerCharacter() {
       player.position.y = 0
     }
 
-    // Cute inner-arm hold pose while holding hands
+    // Symmetric inner-arm lock while holding hands (outer arm swings normally)
     if (localPlayerState.holdingWithId) {
-      const holdSwing = isMoving ? Math.sin(walkPhaseRef.current) * 0.14 : Math.sin(t * 2.4) * 0.05
+      const holdBob = Math.sin(state.clock.elapsedTime * 5) * 0.06
       if (localPlayerState.holdingRole === 'leader') {
-        rightArmX = -0.42 + holdSwing
-        rightArmZ = 0.58
+        rightArmX = -0.38 + holdBob
+        rightArmZ = 0.12
       } else if (localPlayerState.holdingRole === 'follower') {
-        leftArmX = -0.42 + holdSwing
-        leftArmZ = -0.58
+        leftArmX = -0.38 + holdBob
+        leftArmZ = -0.12
       }
     }
 
@@ -1287,7 +1284,9 @@ function PlayerCharacter() {
         isShowingOff={isShowingOff}
         showHearts={holdingRoleState === 'leader' || localEmoteState === 'love'}
         heartAnchor={
-          holdingRoleState === 'leader' ? [0.48, 1.15, 0.2] : [0, 1.55, 0.38]
+          holdingRoleState === 'leader'
+            ? [HAND_HOLD_SIDE_OFFSET / 2, 0.92, 0.22]
+            : [0, 1.55, 0.38]
         }
       />
 

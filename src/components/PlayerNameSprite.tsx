@@ -6,10 +6,10 @@ interface PlayerNameSpriteProps {
   position?: [number, number, number]
 }
 
-const CANVAS_W = 384
+const CANVAS_W = 420
 const CANVAS_H = 80
 const FONT_SPEC =
-  "600 26px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Thai', sans-serif"
+  "600 24px 'Thonburi', 'Noto Sans Thai', 'Sukhumvit Set', system-ui, -apple-system, sans-serif"
 
 function drawNameTag(canvas: HTMLCanvasElement, rawName: string) {
   const ctx = canvas.getContext('2d')
@@ -18,7 +18,8 @@ function drawNameTag(canvas: HTMLCanvasElement, rawName: string) {
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H)
   ctx.font = FONT_SPEC
 
-  const maxTextW = CANVAS_W - 64
+  const padX = 24
+  const maxTextW = CANVAS_W - padX * 2 - 20
   let label = (rawName || 'ผู้เล่น').trim() || 'ผู้เล่น'
   if (ctx.measureText(label).width > maxTextW) {
     while (label.length > 1 && ctx.measureText(`${label}…`).width > maxTextW) {
@@ -27,10 +28,9 @@ function drawNameTag(canvas: HTMLCanvasElement, rawName: string) {
     label = `${label}…`
   }
 
-  const textW = ctx.measureText(label).width
-  const padX = 22
+  const textW = Math.min(ctx.measureText(label).width, maxTextW)
   const pillW = Math.min(CANVAS_W - 12, Math.max(76, Math.ceil(textW + padX * 2)))
-  const pillH = 54
+  const pillH = 52
   const x = (CANVAS_W - pillW) / 2
   const y = (CANVAS_H - pillH) / 2
   const r = pillH / 2
@@ -57,7 +57,7 @@ function drawNameTag(canvas: HTMLCanvasElement, rawName: string) {
   ctx.fillStyle = '#f1f5f9'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(label, CANVAS_W / 2, CANVAS_H / 2 + 1)
+  ctx.fillText(label, CANVAS_W / 2, CANVAS_H / 2 + 1, maxTextW)
 }
 
 const NOOP_RAYCAST = () => null
@@ -96,7 +96,7 @@ export default function PlayerNameSprite({
   }, [canvas, name, texture])
 
   return (
-    <sprite position={position} scale={[1.7, 0.354, 1]} raycast={NOOP_RAYCAST}>
+    <sprite position={position} scale={[1.82, 0.347, 1]} raycast={NOOP_RAYCAST}>
       <spriteMaterial
         map={texture}
         transparent
