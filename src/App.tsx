@@ -8,6 +8,7 @@ import InteractableChairs from './components/InteractableChairs'
 import BottomHud from './components/BottomHud'
 import MobileControls from './components/MobileControls'
 import AvatarMesh from './components/AvatarMesh'
+import PlayerNameSprite from './components/PlayerNameSprite'
 import WardrobeModal from './components/WardrobeModal'
 import ParkAttractions from './components/ParkAttractions'
 import { BoardGameModal, BoardGamesScene } from './components/BoardGames'
@@ -1195,21 +1196,9 @@ function PlayerCharacter() {
         isShowingOff={isShowingOff}
       />
 
-      {/* Name Tag */}
-      {htmlReady && !isPhotoMode && (
-        <Html
-          position={[0, 2.5, 0]}
-          center
-          distanceFactor={9.5}
-          occlude={false}
-          zIndexRange={[100, 0]}
-          wrapperClass="html-pass-through"
-          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
-        >
-          <div className="scene-name-tag">
-            {playerName || 'ผู้เล่น'}
-          </div>
-        </Html>
+      {/* Name Tag (CanvasTexture sprite) */}
+      {!isPhotoMode && (
+        <PlayerNameSprite name={playerName || 'ผู้เล่น'} position={[0, 2.52, 0]} />
       )}
 
       {/* Speech Bubble */}

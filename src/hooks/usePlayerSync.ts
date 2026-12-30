@@ -107,6 +107,25 @@ export function normalizeAvatar(raw?: Partial<AvatarConfig> | null): AvatarConfi
   }
 }
 
+export function isSameAvatar(a: AvatarConfig, b: AvatarConfig): boolean {
+  return (
+    a.skin === b.skin &&
+    a.hairColor === b.hairColor &&
+    a.hairStyle === b.hairStyle &&
+    a.shirt === b.shirt &&
+    a.shirtStyle === b.shirtStyle &&
+    a.showTie === b.showTie &&
+    a.tieColor === b.tieColor &&
+    a.pants === b.pants &&
+    a.bottomStyle === b.bottomStyle &&
+    a.shoes === b.shoes &&
+    a.bag === b.bag &&
+    a.hat === b.hat &&
+    a.hatColor === b.hatColor &&
+    a.glasses === b.glasses
+  )
+}
+
 export function loadAvatarConfig(): AvatarConfig {
   try {
     const raw = window.localStorage.getItem(AVATAR_STORAGE_KEY)
@@ -229,8 +248,11 @@ export interface GiftGivePacket {
 
 const SYNC_INTERVAL_MS = 80
 const HEARTBEAT_MS = 1500
+const AVATAR_HEARTBEAT_MS = 3000
 const PROXIMITY_MIN_DIST = 3
 const PROXIMITY_MAX_DIST = 18
+
+let localAvatarVersion = 1
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -643,7 +665,10 @@ export function setLocalEmote(emote: PlayerEmote) {
 }
 
 export function setLocalAvatar(partial: Partial<AvatarConfig>) {
-  localPlayerState.avatar = normalizeAvatar({ ...localPlayerState.avatar, ...partial })
+  const next = normalizeAvatar({ ...localPlayerState.avatar, ...partial })
+  if (isSameAvatar(localPlayerState.avatar, next)) return
+  localPlayerState.avatar = next
+  localAvatarVersion += 1
   saveAvatarConfig(localPlayerState.avatar)
   notifyLocalUiListeners()
   flushLocalStateNow()
@@ -718,7 +743,8 @@ export function usePlayerSync() {
     let lastSentMoving = false
     let lastSentName = ''
     let lastSentEmote: PlayerEmote = 'idle'
-    let lastSentAvatarJson = ''
+    let lastSentAvatarVersion = -1
+    let lastSentAvatarAt = 0
     let lastSentSlotId: string | null = null
     let lastSentOccupiedAt: number | null = null
     let lastSentHoldingRod = false
@@ -764,7 +790,7 @@ export function usePlayerSync() {
       const dy = localPlayerState.y - lastSentY
       const dz = localPlayerState.z - lastSentZ
       const dr = localPlayerState.rotationY - lastSentR
-      const avatarJson = JSON.stringify(localPlayerState.avatar)
+      const avatarChanged = localAvatarVersion !== lastSentAvatarVersion
       const seatId = localPlayerState.currentSeatId ?? null
       const ridingId = localPlayerState.ridingId ?? null
       const occupiedSlotId = localPlayerState.occupiedSlotId ?? seatId ?? ridingId ?? null
@@ -775,6 +801,7 @@ export function usePlayerSync() {
       const showOffAt = localPlayerState.showOffAt ?? null
       const changed =
         force ||
+        avatarChanged ||
         Math.abs(dx) > 0.015 ||
         Math.abs(dy) > 0.015 ||
         Math.abs(dz) > 0.015 ||
@@ -782,7 +809,6 @@ export function usePlayerSync() {
         localPlayerState.isMoving !== lastSentMoving ||
         localPlayerState.name !== lastSentName ||
         localPlayerState.emote !== lastSentEmote ||
-        avatarJson !== lastSentAvatarJson ||
         occupiedSlotId !== lastSentSlotId ||
         occupiedAt !== lastSentOccupiedAt ||
         isHoldingRod !== lastSentHoldingRod ||
@@ -791,6 +817,8 @@ export function usePlayerSync() {
         showOffAt !== lastSentShowOffAt
 
       if (changed || now - lastSentAt > HEARTBEAT_MS) {
+        const includeAvatar =
+          force || avatarChanged || now - lastSentAvatarAt >= AVATAR_HEARTBEAT_MS
         const packet: PositionPacket = {
           type: 'pos',
           x: Math.round(localPlayerState.x * 100) / 100,
@@ -800,7 +828,7 @@ export function usePlayerSync() {
           m: localPlayerState.isMoving,
           n: localPlayerState.name,
           e: localPlayerState.emote,
-          a: localPlayerState.avatar,
+          ...(includeAvatar ? { a: localPlayerState.avatar } : {}),
           currentSeatId: seatId,
           ridingId,
           occupiedSlotId,
@@ -811,7 +839,9 @@ export function usePlayerSync() {
           showOffAt,
         }
         const bytes = encoder.encode(JSON.stringify(packet))
-        room.localParticipant.publishData(bytes, { reliable: false }).catch(() => {})
+        room.localParticipant
+          .publishData(bytes, { reliable: force || avatarChanged })
+          .catch(() => {})
 
         lastSentX = localPlayerState.x
         lastSentY = localPlayerState.y
@@ -820,7 +850,10 @@ export function usePlayerSync() {
         lastSentMoving = localPlayerState.isMoving
         lastSentName = localPlayerState.name
         lastSentEmote = localPlayerState.emote
-        lastSentAvatarJson = avatarJson
+        if (includeAvatar) {
+          lastSentAvatarVersion = localAvatarVersion
+          lastSentAvatarAt = now
+        }
         lastSentSlotId = occupiedSlotId
         lastSentOccupiedAt = occupiedAt
         lastSentHoldingRod = isHoldingRod
@@ -963,8 +996,7 @@ export function usePlayerSync() {
         const isFishing = typeof raw.isFishing === 'boolean' ? raw.isFishing : false
         const heldItemId = typeof raw.heldItemId === 'string' ? raw.heldItemId : null
         const showOffAt = typeof raw.showOffAt === 'number' ? raw.showOffAt : null
-        const avatarChanged =
-          Boolean(existing) && JSON.stringify(existing?.avatar) !== JSON.stringify(avatar)
+        const avatarChanged = Boolean(existing && raw.a) && !isSameAvatar(existing!.avatar, avatar)
 
         remotePlayersMap.set(identity, {
           identity,
@@ -1052,7 +1084,12 @@ export function usePlayerSync() {
       publishPosNow(true)
     }
 
+    const handleParticipantConnected = () => {
+      publishPosNow(true)
+    }
+
     room.on(RoomEvent.Connected, handleConnected)
+    room.on(RoomEvent.ParticipantConnected, handleParticipantConnected)
     room.on(RoomEvent.DataReceived, handleDataReceived)
     room.on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
     room.on(RoomEvent.TrackSubscribed, applyAllRemoteVoiceVolumes)
@@ -1079,6 +1116,7 @@ export function usePlayerSync() {
       unsubSettings()
       window.clearInterval(timerId)
       room.off(RoomEvent.Connected, handleConnected)
+      room.off(RoomEvent.ParticipantConnected, handleParticipantConnected)
       room.off(RoomEvent.DataReceived, handleDataReceived)
       room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
       room.off(RoomEvent.TrackSubscribed, applyAllRemoteVoiceVolumes)

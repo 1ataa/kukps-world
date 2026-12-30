@@ -14,6 +14,7 @@ import {
 } from '../hooks/usePlayerSync'
 import { isFishItemId } from '../hooks/useGameEconomy'
 import AvatarMesh from './AvatarMesh'
+import PlayerNameSprite from './PlayerNameSprite'
 import { useAppSettings } from '../hooks/useAppSettings'
 
 const CHAT_VISIBLE_MS = 5000
@@ -209,21 +210,9 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         isShowingOff={isShowingOff}
       />
 
-      {/* Name Tag (hidden beyond 24 units) */}
+      {/* Name Tag (CanvasTexture sprite, hidden beyond 24 units) */}
       {!isPhotoMode && withinLabelRange && (
-        <Html
-          position={[0, 2.5, 0]}
-          center
-          distanceFactor={9.5}
-          occlude={false}
-          zIndexRange={[100, 0]}
-          wrapperClass="html-pass-through"
-          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
-        >
-          <div className="scene-name-tag">
-            {displayName || identity}
-          </div>
-        </Html>
+        <PlayerNameSprite name={displayName || identity} position={[0, 2.52, 0]} />
       )}
 
       {/* Speech Bubble */}
