@@ -1,13 +1,6 @@
 import { useEffect } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
-import {
-  RemoteAudioTrack,
-  RoomEvent,
-  Track,
-  type RemoteParticipant,
-  type RemoteTrack,
-  type RemoteTrackPublication,
-} from 'livekit-client'
+import { RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
 import { appSettings, subscribeAppSettings } from './useAppSettings'
 
 export type PlayerEmote = 'idle' | 'wave' | 'dance' | 'sit'
@@ -482,99 +475,6 @@ function calcFinalVoiceGain(proximityFactor: number): number {
   return Math.pow(Math.min(1, Math.max(0, appSettings.voiceVolume)), 1.5) * proximityFactor
 }
 
-// Dedicated singleton Web Audio API context for LiveKit remote voice (separate from Lo-fi BGM)
-interface VoiceGainEntry {
-  source: MediaStreamAudioSourceNode
-  gain: GainNode
-  mediaStreamTrackId: string
-}
-
-let voiceAudioCtx: AudioContext | null = null
-const voiceGainNodes = new Map<string, VoiceGainEntry>()
-
-function getVoiceAudioContext(): AudioContext | null {
-  if (voiceAudioCtx) return voiceAudioCtx
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return null
-    const ctx = new AudioCtx()
-    ctx.addEventListener('statechange', () => {
-      const state = ctx.state as string
-      if (!document.hidden && (state === 'suspended' || state === 'interrupted')) {
-        ctx.resume().catch(() => {})
-      }
-    })
-    voiceAudioCtx = ctx
-    return ctx
-  } catch {
-    return null
-  }
-}
-
-function resumeVoiceAudioContext() {
-  const ctx = getVoiceAudioContext()
-  if (!ctx) return
-  const state = ctx.state as string
-  if (state === 'suspended' || state === 'interrupted') {
-    ctx.resume().catch(() => {})
-  }
-}
-
-function detachVoiceNode(trackKey: string) {
-  const entry = voiceGainNodes.get(trackKey)
-  if (!entry) return
-  try {
-    entry.source.disconnect()
-  } catch {
-    // Ignore disconnect errors
-  }
-  try {
-    entry.gain.disconnect()
-  } catch {
-    // Ignore disconnect errors
-  }
-  voiceGainNodes.delete(trackKey)
-}
-
-function ensureVoiceNode(trackKey: string, track: RemoteAudioTrack): VoiceGainEntry | null {
-  const mst = track.mediaStreamTrack
-  if (!mst || mst.readyState === 'ended') return null
-  const ctx = getVoiceAudioContext()
-  if (!ctx) return null
-
-  const existing = voiceGainNodes.get(trackKey)
-  if (existing) {
-    if (existing.mediaStreamTrackId === mst.id) return existing
-    detachVoiceNode(trackKey)
-  }
-
-  try {
-    // Ensure underlying <audio> elements stay muted so Web Audio GainNode is the sole audio output
-    for (const el of track.attachedElements) {
-      el.muted = true
-    }
-    const stream = new MediaStream([mst])
-    const source = ctx.createMediaStreamSource(stream)
-    const gain = ctx.createGain()
-    gain.gain.value = 0
-    source.connect(gain)
-    gain.connect(ctx.destination)
-    const entry: VoiceGainEntry = { source, gain, mediaStreamTrackId: mst.id }
-    voiceGainNodes.set(trackKey, entry)
-    return entry
-  } catch {
-    return null
-  }
-}
-
-function detachAllVoiceNodes() {
-  for (const key of Array.from(voiceGainNodes.keys())) {
-    detachVoiceNode(key)
-  }
-}
-
 function isValidEmote(value: unknown): value is PlayerEmote {
   return value === 'idle' || value === 'wave' || value === 'dance' || value === 'sit'
 }
@@ -786,7 +686,6 @@ export function usePlayerSync() {
     }
 
     const applyAllRemoteVoiceVolumes = () => {
-      const ctx = voiceAudioCtx
       room.remoteParticipants.forEach((participant) => {
         const state = remotePlayersMap.get(participant.identity)
         let proximityFactor = 1
@@ -800,109 +699,29 @@ export function usePlayerSync() {
         const finalGain = calcFinalVoiceGain(proximityFactor)
 
         participant.audioTrackPublications.forEach((pub) => {
-          if (!pub.track || pub.track.kind !== Track.Kind.Audio || !(pub.track instanceof RemoteAudioTrack)) {
-            return
-          }
-          const trackKey = pub.trackSid || `${participant.identity}:${pub.track.mediaStreamTrack?.id ?? 'audio'}`
-          if (pub.isMuted) {
-            const existing = voiceGainNodes.get(trackKey)
-            if (existing && ctx) {
-              existing.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.04)
-            }
-            return
-          }
-
-          const node = ensureVoiceNode(trackKey, pub.track)
-          if (node && voiceAudioCtx) {
-            // Keep HTMLAudioElement muted so only GainNode outputs audio
-            for (const el of pub.track.attachedElements) {
-              if (!el.muted) el.muted = true
-            }
-            node.gain.gain.setTargetAtTime(finalGain, voiceAudioCtx.currentTime, 0.04)
-          } else {
-            // Fallback when Web Audio API is unavailable
+          if (pub.track && pub.track.kind === Track.Kind.Audio && pub.track instanceof RemoteAudioTrack) {
+            // With webAudioMix: true in ROOM_OPTIONS, LiveKit routes setVolume() through its native Web Audio GainNode
             pub.track.setVolume(finalGain)
           }
         })
       })
     }
 
-    const handleTrackSubscribed = (
-      track: RemoteTrack,
-      pub: RemoteTrackPublication,
-      participant: RemoteParticipant,
-    ) => {
-      if (track.kind === Track.Kind.Audio && track instanceof RemoteAudioTrack) {
-        const trackKey = pub.trackSid || `${participant.identity}:${track.mediaStreamTrack?.id ?? 'audio'}`
-        ensureVoiceNode(trackKey, track)
-        applyAllRemoteVoiceVolumes()
-      }
-    }
-
-    const handleTrackUnsubscribed = (
-      track: RemoteTrack,
-      pub: RemoteTrackPublication,
-      participant: RemoteParticipant,
-    ) => {
-      if (track.kind === Track.Kind.Audio) {
-        const trackKey = pub.trackSid || `${participant.identity}:${track.mediaStreamTrack?.id ?? 'audio'}`
-        detachVoiceNode(trackKey)
-      }
-    }
-
-    const handleTrackMuted = (pub: { trackSid?: string; kind?: Track.Kind }) => {
-      if (pub.kind === Track.Kind.Audio && pub.trackSid) {
-        detachVoiceNode(pub.trackSid)
-      }
-    }
-
-    const handleTrackUnmuted = (pub: { trackSid?: string; kind?: Track.Kind; track?: unknown }) => {
-      if (pub.kind === Track.Kind.Audio && pub.track instanceof RemoteAudioTrack && pub.trackSid) {
-        ensureVoiceNode(pub.trackSid, pub.track)
-        applyAllRemoteVoiceVolumes()
-      }
-    }
-
-    const handleParticipantDisconnected = (participant: RemoteParticipant) => {
-      participant.audioTrackPublications.forEach((pub) => {
-        if (pub.trackSid) detachVoiceNode(pub.trackSid)
-      })
+    const handleParticipantDisconnected = (participant: { identity: string }) => {
       if (remotePlayersMap.delete(participant.identity)) {
         notifyRosterListeners()
       }
     }
 
-    const onUserGesture = () => {
-      resumeVoiceAudioContext()
-      applyAllRemoteVoiceVolumes()
-    }
-
-    const onVisibilityChange = () => {
-      if (!document.hidden) {
-        resumeVoiceAudioContext()
-        applyAllRemoteVoiceVolumes()
-      }
-    }
-
     room.on(RoomEvent.DataReceived, handleDataReceived)
     room.on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
-    room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed)
-    room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed)
-    room.on(RoomEvent.TrackMuted, handleTrackMuted)
-    room.on(RoomEvent.TrackUnmuted, handleTrackUnmuted)
-
-    window.addEventListener('pointerdown', onUserGesture, { passive: true })
-    window.addEventListener('touchstart', onUserGesture, { passive: true })
-    window.addEventListener('click', onUserGesture, { passive: true })
-    window.addEventListener('keydown', onUserGesture)
-    document.addEventListener('visibilitychange', onVisibilityChange)
+    room.on(RoomEvent.TrackSubscribed, applyAllRemoteVoiceVolumes)
 
     // Immediately react when user adjusts voice volume/mute in Settings
     const unsubSettings = subscribeAppSettings(() => {
       applyAllRemoteVoiceVolumes()
     })
 
-    // Attach any already-subscribed remote audio tracks on room mount
     applyAllRemoteVoiceVolumes()
 
     const timerId = window.setInterval(() => {
@@ -982,18 +801,9 @@ export function usePlayerSync() {
       sendGiftGiveFn = null
       unsubSettings()
       window.clearInterval(timerId)
-      window.removeEventListener('pointerdown', onUserGesture)
-      window.removeEventListener('touchstart', onUserGesture)
-      window.removeEventListener('click', onUserGesture)
-      window.removeEventListener('keydown', onUserGesture)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
       room.off(RoomEvent.DataReceived, handleDataReceived)
       room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
-      room.off(RoomEvent.TrackSubscribed, handleTrackSubscribed)
-      room.off(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed)
-      room.off(RoomEvent.TrackMuted, handleTrackMuted)
-      room.off(RoomEvent.TrackUnmuted, handleTrackUnmuted)
-      detachAllVoiceNodes()
+      room.off(RoomEvent.TrackSubscribed, applyAllRemoteVoiceVolumes)
       if (remotePlayersMap.size > 0) {
         remotePlayersMap.clear()
         notifyRosterListeners()

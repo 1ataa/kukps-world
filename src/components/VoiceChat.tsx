@@ -8,18 +8,13 @@ import {
 import { Mic, MicOff, RefreshCw } from 'lucide-react'
 import { PlayerSyncBridge, setLocalName } from '../hooks/usePlayerSync'
 
-const SUPPORTS_WEB_AUDIO =
-  typeof window !== 'undefined' &&
-  Boolean(
-    window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext,
-  )
-
 const ROOM_NAME = 'kukps-main'
 const LIVEKIT_URL = import.meta.env.VITE_LIVEKIT_URL?.trim() ?? ''
 const TOKEN_URL = import.meta.env.VITE_LIVEKIT_TOKEN_URL?.trim() ?? ''
 const NAME_STORAGE_KEY = 'kukps-player-name'
 const ROOM_OPTIONS = {
+  // Use LiveKit's native Web Audio GainNode mixer so setVolume() works on iOS/iPadOS Safari too
+  webAudioMix: true,
   audioCaptureDefaults: {
     echoCancellation: true,
     noiseSuppression: true,
@@ -47,18 +42,25 @@ function AudioUnlockBridge() {
   useEffect(() => {
     if (!room) return
     const unlock = () => {
-      if (!room.canPlaybackAudio) {
+      room.startAudio().catch(() => {})
+    }
+    const onVisibility = () => {
+      if (!document.hidden) {
         room.startAudio().catch(() => {})
       }
     }
     unlock()
     window.addEventListener('pointerdown', unlock, { passive: true })
     window.addEventListener('touchstart', unlock, { passive: true })
+    window.addEventListener('click', unlock, { passive: true })
     window.addEventListener('keydown', unlock, { passive: true })
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.removeEventListener('pointerdown', unlock)
       window.removeEventListener('touchstart', unlock)
+      window.removeEventListener('click', unlock)
       window.removeEventListener('keydown', unlock)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [room])
 
@@ -228,9 +230,7 @@ function VoiceChat() {
             }}
             style={{ display: 'contents' }}
           >
-            {/* Keep RoomAudioRenderer muted when Web Audio GainNode handles playback,
-                so WebKit keeps pulling WebRTC streams without double unattenuated audio */}
-            <RoomAudioRenderer muted={SUPPORTS_WEB_AUDIO} />
+            <RoomAudioRenderer />
             <AudioUnlockBridge />
             <PlayerSyncBridge />
             <MicToggleButton />
