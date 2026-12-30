@@ -3,7 +3,12 @@ import { useMaybeRoomContext } from '@livekit/components-react'
 import { ConnectionState, RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
 import type * as THREE from 'three'
 import { appSettings, subscribeAppSettings } from './useAppSettings'
-import { economyState, subscribeEconomy } from './useGameEconomy'
+import {
+  addSecretGiftToInventory,
+  clearHeldItemOnly,
+  economyState,
+  subscribeEconomy,
+} from './useGameEconomy'
 
 export type PlayerEmote =
   | 'idle'
@@ -1156,6 +1161,7 @@ async function handleLocalSlashCommand(cleaned: string) {
         // Ignore storage errors
       }
       if (isSecretItemId(localPlayerState.heldItemId)) {
+        clearHeldItemOnly()
         localPlayerState.heldItemId = null
         localPlayerState.heldItemScale = undefined
         localPlayerState.showOffAt = null
@@ -1198,8 +1204,9 @@ async function handleLocalSlashCommand(cleaned: string) {
 
   if (cmd === '/clear') {
     if (isSecretItemId(localPlayerState.heldItemId)) {
+      clearHeldItemOnly()
       setLocalHeldItemId(null)
-      pushLocalSystemChat('เคลียร์ของเสกในมือแล้ว')
+      pushLocalSystemChat('เก็บของเสกออกจากมือแล้ว (ยังอยู่ในกระเป๋าแท็บของขวัญ)')
     }
     return
   }
@@ -1208,8 +1215,9 @@ async function handleLocalSlashCommand(cleaned: string) {
     const sub = (parts[1] ?? '').toLowerCase()
     if (sub === 'clear') {
       if (isSecretItemId(localPlayerState.heldItemId)) {
+        clearHeldItemOnly()
         setLocalHeldItemId(null)
-        pushLocalSystemChat('เคลียร์ของเสกในมือแล้ว')
+        pushLocalSystemChat('เก็บของเสกออกจากมือแล้ว (ยังอยู่ในกระเป๋าแท็บของขวัญ)')
       }
       return
     }
@@ -1220,8 +1228,13 @@ async function handleLocalSlashCommand(cleaned: string) {
     }
     const rawScale = parts[2] !== undefined ? Number(parts[2]) : 1
     const safeScale = Number.isFinite(rawScale) ? Math.min(1.8, Math.max(0.25, rawScale)) : 1
+    const res = addSecretGiftToInventory(secretId)
+    if (!res.ok) {
+      pushLocalSystemChat(res.message)
+      return
+    }
     setLocalHeldItemId(secretId, safeScale)
-    pushLocalSystemChat(`เสก ${sub} (x${safeScale.toFixed(2)}) ไว้ในมือแล้ว! กด G เพื่อยกโชว์`)
+    pushLocalSystemChat(`เสก ${sub} (x${safeScale.toFixed(2)}) เข้าแท็บของขวัญและถือในมือแล้ว! กด G เพื่อยกโชว์`)
   }
 }
 
@@ -1381,12 +1394,19 @@ export function usePlayerSync() {
         localPlayerState.money = economyState.money
         localProfileVersion += 1
       }
-      // If user equips a rod or normal inventory item, clear any ephemeral secret_* item
-      if (
-        (economyState.isHoldingRod || economyState.heldItemId) &&
+      // If user equips a rod or switches away from a secret_* item, keep state in sync
+      if (economyState.isHoldingRod && isSecretItemId(localPlayerState.heldItemId)) {
+        localPlayerState.heldItemId = null
+        localPlayerState.heldItemScale = undefined
+        localPlayerState.showOffAt = null
+        notifyLocalUiListeners()
+        flushLocalStateNow()
+      } else if (
+        economyState.heldItemId &&
+        economyState.heldItemId !== localPlayerState.heldItemId &&
         isSecretItemId(localPlayerState.heldItemId)
       ) {
-        localPlayerState.heldItemId = economyState.heldItemId ?? null
+        localPlayerState.heldItemId = economyState.heldItemId
         localPlayerState.heldItemScale = undefined
         localPlayerState.showOffAt = null
         notifyLocalUiListeners()

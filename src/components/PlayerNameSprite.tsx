@@ -10,13 +10,14 @@ interface PlayerNameSpriteProps {
 const CANVAS_H = 128
 const FONT_SIZE = 42
 const PAD_X = 44
-const MIN_W = 180
-const MAX_W = 640
+const MIN_CAPSULE_W = 180
+const MAX_CAPSULE_W = 640
 const BASE_SPRITE_H = 0.34
-const STAR_OUTER_R = 16
-const STAR_INNER_R = 7
-const STAR_GAP = 12
-const STAR_SLOT_W = STAR_OUTER_R * 2 + STAR_GAP
+// Simple large golden 5-point star placed OUTSIDE the left edge of the capsule
+const STAR_OUTER_R = 28
+const STAR_INNER_R = Math.round(STAR_OUTER_R * 0.45) // 13px
+const STAR_GAP = 16
+const STAR_PREFIX_W = STAR_OUTER_R * 2 + STAR_GAP // 72px reserved left of capsule
 const FONT_SPEC = `600 ${FONT_SIZE}px -apple-system, 'Sukhumvit Set', 'Noto Sans Thai', 'Thonburi', system-ui, sans-serif`
 
 function measureThaiWidth(ctx: CanvasRenderingContext2D, text: string): number {
@@ -44,9 +45,6 @@ export function drawVectorStar(
   ctx.closePath()
   ctx.fillStyle = '#fbbf24'
   ctx.fill()
-  ctx.lineWidth = Math.max(1.5, outerR * 0.14)
-  ctx.strokeStyle = '#92400e'
-  ctx.stroke()
 }
 
 function drawRoundedRectPath(
@@ -77,16 +75,16 @@ function renderNameCanvas(
   fixedWidth?: number,
 ): { width: number; height: number } {
   const ctx = canvas.getContext('2d')
-  if (!ctx) return { width: MIN_W, height: CANVAS_H }
+  if (!ctx) return { width: MIN_CAPSULE_W, height: CANVAS_H }
 
   // Step 1: Measure with exact font before sizing canvas (1:1 pixels, no DPR scaling)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.direction = 'ltr'
   ctx.font = FONT_SPEC
 
-  const starW = isOwner ? STAR_SLOT_W : 0
-  const maxAllowedW = fixedWidth ?? MAX_W
-  const maxTextW = Math.max(80, maxAllowedW - PAD_X * 2 - starW)
+  const starSpace = isOwner ? STAR_PREFIX_W : 0
+  const maxCapsuleW = fixedWidth ? fixedWidth - starSpace - 8 : MAX_CAPSULE_W
+  const maxTextW = Math.max(80, maxCapsuleW - PAD_X * 2)
   let displayName = (rawName || 'ผู้เล่น').trim() || 'ผู้เล่น'
   if (measureThaiWidth(ctx, displayName) > maxTextW) {
     while (displayName.length > 1 && measureThaiWidth(ctx, `${displayName}...`) > maxTextW) {
@@ -96,7 +94,8 @@ function renderNameCanvas(
   }
 
   const safeW = measureThaiWidth(ctx, displayName)
-  const W = fixedWidth ?? Math.min(MAX_W, Math.max(MIN_W, safeW + starW + PAD_X * 2))
+  const capsuleW = Math.min(maxCapsuleW, Math.max(MIN_CAPSULE_W, safeW + PAD_X * 2))
+  const W = fixedWidth ?? starSpace + capsuleW + 8
   const H = CANVAS_H
 
   // Step 2: Set canvas dimensions BEFORE drawing (resets context state)
@@ -108,17 +107,26 @@ function renderNameCanvas(
   ctx.clearRect(0, 0, W, H)
   ctx.direction = 'ltr'
 
-  // Capsule background + subtle border on the exact same canvas
+  // Draw owner's large simple golden star OUTSIDE the left edge of the capsule
+  if (isOwner) {
+    drawVectorStar(ctx, 4 + STAR_OUTER_R, H / 2, STAR_OUTER_R, STAR_INNER_R)
+  }
+
+  // Capsule background + border: IDENTICAL for owners and regular players
+  const capsuleStartX = isOwner ? 4 + STAR_PREFIX_W : 4
+  const drawnCapsuleW = W - capsuleStartX - 4
   const pillH = H - 28
-  drawRoundedRectPath(ctx, 4, 14, W - 8, pillH, pillH / 2)
+  drawRoundedRectPath(ctx, capsuleStartX, 14, drawnCapsuleW, pillH, pillH / 2)
   ctx.fillStyle = 'rgba(15, 23, 42, 0.72)'
   ctx.fill()
   ctx.lineWidth = 3
-  ctx.strokeStyle = isOwner ? 'rgba(251, 191, 36, 0.55)' : 'rgba(255, 255, 255, 0.22)'
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
   ctx.stroke()
 
   // Step 4: Re-set font/align/baseline immediately before 3-arg fillText
+  // Centered strictly inside the CAPSULE (capsuleCenterX), identical white text
   ctx.font = FONT_SPEC
+  ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 
@@ -128,19 +136,8 @@ function renderNameCanvas(
   const ascent = m.actualBoundingBoxAscent ?? 0
   const descent = m.actualBoundingBoxDescent ?? 0
 
-  const totalContentW = starW + visualW
-  const startX = Math.max(PAD_X * 0.5, Math.round((W - totalContentW) / 2))
-
-  if (isOwner) {
-    drawVectorStar(ctx, startX + STAR_OUTER_R, H / 2, STAR_OUTER_R, STAR_INNER_R)
-  }
-
-  ctx.font = FONT_SPEC
-  ctx.fillStyle = isOwner ? '#fef3c7' : '#ffffff'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-
-  const drawX = Math.round(startX + starW)
+  const capsuleCenterX = capsuleStartX + drawnCapsuleW / 2
+  const drawX = Math.round(capsuleCenterX - visualW / 2)
   const drawY =
     ascent > 0 ? Math.round(H / 2 + (ascent - descent) / 2) : Math.round(H / 2 + FONT_SIZE * 0.34)
 

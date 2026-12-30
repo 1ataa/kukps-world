@@ -336,7 +336,9 @@ export function InventoryModal() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {list.map((item) => {
+          const giftDef = getGiftDef(item.id)
           const isGift = isGiftEntry(item)
+          const isSpecial = Boolean(giftDef?.isSpecial)
           const isFish = !isGift && isFishItemId(item.id)
           const canHold = isGift || isFish
           const isHeld = canHold && eco.heldItemId === item.id
@@ -348,7 +350,7 @@ export function InventoryModal() {
                 padding: '9px 12px',
                 borderRadius: 12,
                 background: isHeld ? (isGift ? '#fdf2f8' : '#ecfdf5') : '#ffffff',
-                border: `1.5px solid ${isGift ? '#f472b6' : meta.border}`,
+                border: `1.5px solid ${isSpecial ? '#f59e0b' : isGift ? '#f472b6' : meta.border}`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -366,11 +368,11 @@ export function InventoryModal() {
                         fontWeight: 800,
                         padding: '1px 6px',
                         borderRadius: 999,
-                        background: isGift ? '#fce7f3' : meta.bg,
-                        color: isGift ? '#be185d' : meta.color,
+                        background: isSpecial ? '#fef3c7' : isGift ? '#fce7f3' : meta.bg,
+                        color: isSpecial ? '#b45309' : isGift ? '#be185d' : meta.color,
                       }}
                     >
-                      {isGift ? 'ของขวัญ' : meta.label}
+                      {isSpecial ? 'ของพิเศษ' : isGift ? 'ของขวัญ' : meta.label}
                     </span>
                   </div>
                   <div style={{ fontSize: 11.5, color: '#6b7280' }}>
@@ -617,7 +619,9 @@ export function FishShopModal() {
 
   if (!eco.fishShopOpen) return null
 
-  const fishItems = eco.inventory.filter((item) => item.category !== 'gift')
+  const fishItems = eco.inventory.filter(
+    (item) => item.category !== 'gift' && !getGiftDef(item.id),
+  )
   const totalValue = fishItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
 
   const handleSellOne = (itemId: string, name: string) => {

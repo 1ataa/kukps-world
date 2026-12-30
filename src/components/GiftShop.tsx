@@ -14,7 +14,7 @@ import {
   useProximity,
 } from '../hooks/usePlayerSync'
 import {
-  GIFT_CATALOG,
+  SHOP_GIFT_CATALOG,
   buyGiftItem,
   clearGiftNotice,
   consumeGiftForGiving,
@@ -356,7 +356,7 @@ export function GiftShopModal() {
         )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {GIFT_CATALOG.map((gift) => {
+          {SHOP_GIFT_CATALOG.map((gift) => {
             const owned = economyState.inventory.find((i) => i.id === gift.id)?.quantity ?? 0
             const canAfford = economyState.money >= gift.price
             return (
@@ -425,10 +425,17 @@ export function GiftInteractionHud() {
   const cooldownUntilRef = useRef<number>(0)
 
   // Keep localPlayerState.heldItemId synced with economyState.heldItemId
+  // without clobbering custom heldItemScale on the same secret_* item
   useEffect(() => {
-    setLocalHeldItemId(economyState.heldItemId)
+    const syncHeld = () => {
+      const nextId = economyState.heldItemId
+      if (nextId !== localPlayerState.heldItemId) {
+        setLocalHeldItemId(nextId, nextId ? localPlayerState.heldItemScale : undefined)
+      }
+    }
+    syncHeld()
     return subscribeEconomy(() => {
-      setLocalHeldItemId(economyState.heldItemId)
+      syncHeld()
       setTick((t) => t + 1)
     })
   }, [])

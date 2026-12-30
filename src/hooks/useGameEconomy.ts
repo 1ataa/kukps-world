@@ -19,6 +19,9 @@ export interface GiftDef {
   icon: string
   price: number
   description: string
+  shopHidden?: boolean
+  obtainableOnlyByCommand?: boolean
+  isSpecial?: boolean
 }
 
 export const GIFT_CATALOG: GiftDef[] = [
@@ -27,7 +30,62 @@ export const GIFT_CATALOG: GiftDef[] = [
   { id: 'teddy_brown', name: 'ตุ๊กตาหมีน้ำตาล', icon: '🧸', price: 150, description: 'น้องหมีขนนุ่มน่ากอด' },
   { id: 'flower_bouquet', name: 'ช่อดอกไม้รวม', icon: '💐', price: 180, description: 'ช่อดอกไม้หลากสีสุดพิเศษ' },
   { id: 'teddy_pink', name: 'ตุ๊กตาหมีชมพู', icon: '🎀', price: 200, description: 'น้องหมีสีชมพูพาสเทลสุดน่ารัก' },
+  // Special owner-spawned gifts (hidden from shop & non-sellable; tradeable via gift_give)
+  {
+    id: 'secret_elephant',
+    name: 'ช้างแม่จิ๋ว',
+    icon: '🐘',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
+  {
+    id: 'secret_baby_elephant',
+    name: 'ลูกช้างจิ๋ว',
+    icon: '🐘',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
+  {
+    id: 'secret_snowman',
+    name: 'ตุ๊กตาหิมะ',
+    icon: '⛄',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
+  {
+    id: 'secret_xmas_tree',
+    name: 'ต้นคริสต์มาสจิ๋ว',
+    icon: '🎄',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
+  {
+    id: 'secret_giant_fish',
+    name: 'ปลายักษ์ตำนาน',
+    icon: '🐉',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
 ]
+
+export const SHOP_GIFT_CATALOG: GiftDef[] = GIFT_CATALOG.filter(
+  (g) => !g.shopHidden && !g.obtainableOnlyByCommand,
+)
 
 export function getGiftDef(id: string): GiftDef | undefined {
   return GIFT_CATALOG.find((g) => g.id === id)
@@ -331,9 +389,51 @@ export function clearGiftNotice() {
   notify()
 }
 
+export function clearHeldItemOnly() {
+  if (!economyState.heldItemId) return
+  economyState.heldItemId = null
+  writeStorage(HELD_ITEM_STORAGE_KEY, '')
+  notify()
+}
+
+export function addSecretGiftToInventory(itemId: string): { ok: boolean; message: string } {
+  const gift = getGiftDef(itemId)
+  if (!gift) return { ok: false, message: 'ไม่พบไอเทมนี้' }
+  const existing = economyState.inventory.find((i) => i.id === gift.id)
+  if (!existing && economyState.inventory.length >= INVENTORY_MAX_SLOTS) {
+    return { ok: false, message: 'กระเป๋าเต็มแล้ว (20/20 ช่อง)' }
+  }
+  if (existing) {
+    existing.quantity += 1
+    existing.category = 'gift'
+  } else {
+    economyState.inventory = [
+      ...economyState.inventory,
+      {
+        id: gift.id,
+        name: gift.name,
+        icon: gift.icon,
+        rarity: 'legendary',
+        price: 0,
+        quantity: 1,
+        category: 'gift',
+      },
+    ]
+  }
+  economyState.heldItemId = gift.id
+  economyState.isHoldingRod = false
+  writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(economyState.inventory))
+  writeStorage(HOLD_ROD_STORAGE_KEY, 'false')
+  writeStorage(HELD_ITEM_STORAGE_KEY, gift.id)
+  notify()
+  return { ok: true, message: `เพิ่ม ${gift.name} เข้ากระเป๋า (แท็บของขวัญ) และถือในมือแล้ว` }
+}
+
 export function buyGiftItem(giftId: string): { ok: boolean; message: string } {
   const gift = getGiftDef(giftId)
-  if (!gift) return { ok: false, message: 'ไม่พบสินค้านี้' }
+  if (!gift || gift.shopHidden || gift.obtainableOnlyByCommand) {
+    return { ok: false, message: 'ไม่พบสินค้านี้' }
+  }
   if (economyState.money < gift.price) {
     return { ok: false, message: 'เงินไม่พอ ลองไปตกปลาขายก่อนนะ!' }
   }
@@ -397,8 +497,8 @@ export function receiveGiftItem(itemId: string, itemName: string, fromName: stri
         id: itemId,
         name: gift?.name ?? itemName,
         icon: gift?.icon ?? '🎁',
-        rarity: 'uncommon',
-        price: gift?.price ?? 100,
+        rarity: gift?.isSpecial ? 'legendary' : 'uncommon',
+        price: gift?.price ?? 0,
         quantity: 1,
         category: 'gift',
       },
@@ -457,6 +557,7 @@ export function sellInventoryItem(itemId: string, sellQty = 1): number {
   const idx = economyState.inventory.findIndex((i) => i.id === itemId)
   if (idx === -1) return 0
   const item = economyState.inventory[idx]
+  if (item.category === 'gift' || getGiftDef(item.id)) return 0
   const qty = Math.min(item.quantity, Math.max(1, sellQty))
   const earned = qty * item.price
 
@@ -483,7 +584,7 @@ export function sellAllFish(): number {
   let total = 0
   const remaining: InventoryItem[] = []
   for (const item of economyState.inventory) {
-    if (item.category === 'gift') {
+    if (item.category === 'gift' || getGiftDef(item.id)) {
       remaining.push(item)
     } else {
       total += item.price * item.quantity
