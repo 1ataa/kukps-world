@@ -115,7 +115,7 @@ function pick<T>(arr: T[]): T {
 export default function WardrobeModal() {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<WardrobeTab>('hair')
-  const [avatar, setAvatar] = useState<AvatarConfig>(localPlayerState.avatar)
+  const [avatar, setAvatar] = useState<AvatarConfig>(() => localPlayerState.avatar)
 
   useEffect(() => {
     setWardrobeOpen(open)

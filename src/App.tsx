@@ -762,8 +762,8 @@ function PlayerCharacter() {
   const desiredCamPos = useMemo(() => new THREE.Vector3(), [])
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
 
-  const [playerName, setPlayerName] = useState(localPlayerState.name)
-  const [avatar, setAvatar] = useState<AvatarConfig>(localPlayerState.avatar)
+  const [playerName, setPlayerName] = useState(() => localPlayerState.name)
+  const [avatar, setAvatar] = useState<AvatarConfig>(() => localPlayerState.avatar)
   const [isHoldingRod, setIsHoldingRod] = useState(Boolean(localPlayerState.isHoldingRod))
   const [isFishing, setIsFishing] = useState(Boolean(localPlayerState.isFishing))
   const [heldItemId, setHeldItemId] = useState<string | null>(localPlayerState.heldItemId ?? null)

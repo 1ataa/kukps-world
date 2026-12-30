@@ -52,23 +52,79 @@ export const DEFAULT_AVATAR: AvatarConfig = {
   glasses: 'none',
 }
 
+export const AVATAR_STORAGE_KEY = 'kukps_avatar_config'
+
+const VALID_HAIR_STYLES = new Set<HairStyle>([
+  'short',
+  'bob',
+  'long',
+  'ponytail',
+  'twintails',
+  'bun',
+  'spiky',
+  'bald',
+])
+const VALID_HAT_STYLES = new Set<HatStyle>(['none', 'cap', 'beanie', 'bucket', 'bow', 'crown'])
+const VALID_GLASSES_STYLES = new Set<GlassesStyle>(['none', 'round', 'sunglasses', 'square'])
+const VALID_SHIRT_STYLES = new Set<ShirtStyle>(['uniform', 'tshirt', 'hoodie'])
+const VALID_BOTTOM_STYLES = new Set<BottomStyle>(['pants', 'shorts', 'skirt'])
+
 export function normalizeAvatar(raw?: Partial<AvatarConfig> | null): AvatarConfig {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_AVATAR }
   return {
-    skin: typeof raw.skin === 'string' ? raw.skin : DEFAULT_AVATAR.skin,
-    hairColor: typeof raw.hairColor === 'string' ? raw.hairColor : DEFAULT_AVATAR.hairColor,
-    hairStyle: raw.hairStyle ?? DEFAULT_AVATAR.hairStyle,
-    shirt: typeof raw.shirt === 'string' ? raw.shirt : DEFAULT_AVATAR.shirt,
-    shirtStyle: raw.shirtStyle ?? DEFAULT_AVATAR.shirtStyle,
+    skin: typeof raw.skin === 'string' && raw.skin ? raw.skin : DEFAULT_AVATAR.skin,
+    hairColor:
+      typeof raw.hairColor === 'string' && raw.hairColor ? raw.hairColor : DEFAULT_AVATAR.hairColor,
+    hairStyle:
+      typeof raw.hairStyle === 'string' && VALID_HAIR_STYLES.has(raw.hairStyle as HairStyle)
+        ? (raw.hairStyle as HairStyle)
+        : DEFAULT_AVATAR.hairStyle,
+    shirt: typeof raw.shirt === 'string' && raw.shirt ? raw.shirt : DEFAULT_AVATAR.shirt,
+    shirtStyle:
+      typeof raw.shirtStyle === 'string' && VALID_SHIRT_STYLES.has(raw.shirtStyle as ShirtStyle)
+        ? (raw.shirtStyle as ShirtStyle)
+        : DEFAULT_AVATAR.shirtStyle,
     showTie: typeof raw.showTie === 'boolean' ? raw.showTie : DEFAULT_AVATAR.showTie,
-    tieColor: typeof raw.tieColor === 'string' ? raw.tieColor : DEFAULT_AVATAR.tieColor,
-    pants: typeof raw.pants === 'string' ? raw.pants : DEFAULT_AVATAR.pants,
-    bottomStyle: raw.bottomStyle ?? DEFAULT_AVATAR.bottomStyle,
-    shoes: typeof raw.shoes === 'string' ? raw.shoes : DEFAULT_AVATAR.shoes,
-    bag: typeof raw.bag === 'string' ? raw.bag : DEFAULT_AVATAR.bag,
-    hat: raw.hat ?? DEFAULT_AVATAR.hat,
-    hatColor: typeof raw.hatColor === 'string' ? raw.hatColor : DEFAULT_AVATAR.hatColor,
-    glasses: raw.glasses ?? DEFAULT_AVATAR.glasses,
+    tieColor:
+      typeof raw.tieColor === 'string' && raw.tieColor ? raw.tieColor : DEFAULT_AVATAR.tieColor,
+    pants: typeof raw.pants === 'string' && raw.pants ? raw.pants : DEFAULT_AVATAR.pants,
+    bottomStyle:
+      typeof raw.bottomStyle === 'string' && VALID_BOTTOM_STYLES.has(raw.bottomStyle as BottomStyle)
+        ? (raw.bottomStyle as BottomStyle)
+        : DEFAULT_AVATAR.bottomStyle,
+    shoes: typeof raw.shoes === 'string' && raw.shoes ? raw.shoes : DEFAULT_AVATAR.shoes,
+    bag: typeof raw.bag === 'string' && raw.bag ? raw.bag : DEFAULT_AVATAR.bag,
+    hat:
+      typeof raw.hat === 'string' && VALID_HAT_STYLES.has(raw.hat as HatStyle)
+        ? (raw.hat as HatStyle)
+        : DEFAULT_AVATAR.hat,
+    hatColor:
+      typeof raw.hatColor === 'string' && raw.hatColor ? raw.hatColor : DEFAULT_AVATAR.hatColor,
+    glasses:
+      typeof raw.glasses === 'string' && VALID_GLASSES_STYLES.has(raw.glasses as GlassesStyle)
+        ? (raw.glasses as GlassesStyle)
+        : DEFAULT_AVATAR.glasses,
+  }
+}
+
+export function loadAvatarConfig(): AvatarConfig {
+  try {
+    const raw = window.localStorage.getItem(AVATAR_STORAGE_KEY)
+    if (!raw) return { ...DEFAULT_AVATAR }
+    const parsed = JSON.parse(raw) as Partial<AvatarConfig>
+    return normalizeAvatar(parsed)
+  } catch {
+    return { ...DEFAULT_AVATAR }
+  }
+}
+
+export function saveAvatarConfig(config: AvatarConfig): void {
+  try {
+    // Only persist pure AvatarConfig fields (never transient transform/emote/seat/held state)
+    const clean = normalizeAvatar(config)
+    window.localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(clean))
+  } catch {
+    // Ignore storage errors (private browsing / quota exceeded)
   }
 }
 
@@ -175,7 +231,7 @@ export const localPlayerState: LocalPlayerTransform = {
   isMoving: false,
   name: 'ผู้เล่น',
   emote: 'idle',
-  avatar: { ...DEFAULT_AVATAR },
+  avatar: loadAvatarConfig(),
   chatText: '',
   chatTimestamp: 0,
   currentSeatId: null,
@@ -467,8 +523,10 @@ export function setLocalEmote(emote: PlayerEmote) {
 }
 
 export function setLocalAvatar(partial: Partial<AvatarConfig>) {
-  localPlayerState.avatar = { ...localPlayerState.avatar, ...partial }
+  localPlayerState.avatar = normalizeAvatar({ ...localPlayerState.avatar, ...partial })
+  saveAvatarConfig(localPlayerState.avatar)
   notifyLocalUiListeners()
+  flushLocalStateNow()
 }
 
 export function sendLocalChat(text: string) {
