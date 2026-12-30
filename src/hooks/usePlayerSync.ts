@@ -356,9 +356,24 @@ const ONLINE_SAVE_INTERVAL_MS = 15000
 const PROXIMITY_MIN_DIST = 3
 const PROXIMITY_MAX_DIST = 18
 
-// Computed from AvatarMesh geometry (torso width 0.74–0.78, shoulder ±0.50, arm width 0.22):
-// at 1.12 units, torsos never clip and inner hands meet cleanly at midpoint (+0.56).
-export const HAND_HOLD_SIDE_OFFSET = 1.12
+// Lead-follow hand-holding offsets computed from AvatarMesh geometry
+// (torso width 0.74–0.78, depth 0.44–0.48, shoulder ±0.50, arm length 0.54):
+// Follower stands diagonally behind & to Leader's +X side so torsos never clip
+// while Leader's right arm reaches back and Follower's left arm reaches forward to clasp hands.
+export const HAND_HOLD_SIDE_OFFSET = 0.58
+export const HAND_HOLD_BACK_OFFSET = 0.54
+export const HAND_HOLD_INWARD_YAW = 0.14 // ~8 deg gentle turn toward Leader
+
+export interface SmoothedPlayerTransform {
+  x: number
+  y: number
+  z: number
+  rotationY: number
+  speed: number
+}
+
+// Shared mutable smoothed transforms updated every frame (no useFrame priority > 0)
+export const smoothedPlayerTransforms = new Map<string, SmoothedPlayerTransform>()
 
 export function getHandHoldFollowerPos(
   leaderX: number,
@@ -366,11 +381,16 @@ export function getHandHoldFollowerPos(
   leaderZ: number,
   leaderYaw: number,
 ): { x: number; y: number; z: number; rotationY: number } {
+  // Avatar forward is (+sin(yaw), 0, +cos(yaw)); local +X (rightArm side) is (+cos(yaw), 0, -sin(yaw))
+  const fwdX = Math.sin(leaderYaw)
+  const fwdZ = Math.cos(leaderYaw)
+  const rightX = Math.cos(leaderYaw)
+  const rightZ = -Math.sin(leaderYaw)
   return {
-    x: leaderX + Math.cos(leaderYaw) * HAND_HOLD_SIDE_OFFSET,
+    x: leaderX + rightX * HAND_HOLD_SIDE_OFFSET - fwdX * HAND_HOLD_BACK_OFFSET,
     y: leaderY,
-    z: leaderZ - Math.sin(leaderYaw) * HAND_HOLD_SIDE_OFFSET,
-    rotationY: leaderYaw,
+    z: leaderZ + rightZ * HAND_HOLD_SIDE_OFFSET - fwdZ * HAND_HOLD_BACK_OFFSET,
+    rotationY: leaderYaw + HAND_HOLD_INWARD_YAW,
   }
 }
 
@@ -1604,6 +1624,7 @@ export function usePlayerSync() {
     }
 
     const handleParticipantDisconnected = (participant: { identity: string }) => {
+      smoothedPlayerTransforms.delete(participant.identity)
       if (localPlayerState.holdingWithId === participant.identity) {
         stopHandHolding(false)
       }

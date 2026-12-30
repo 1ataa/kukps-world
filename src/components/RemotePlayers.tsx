@@ -4,7 +4,6 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import {
   DEFAULT_AVATAR,
-  HAND_HOLD_SIDE_OFFSET,
   SHOW_OFF_DURATION_MS,
   getHandHoldFollowerPos,
   getLocalIdentity,
@@ -12,6 +11,7 @@ import {
   localPlayerState,
   remotePlayersMap,
   setSelectedProfileId,
+  smoothedPlayerTransforms,
   subscribeRemoteChat,
   subscribeRemoteRoster,
   type AvatarConfig,
@@ -106,42 +106,73 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     if (!group || !data) return
 
     const dt = Math.min(delta, 0.05)
+    const prevX = group.position.x
+    const prevZ = group.position.z
 
-    // Deterministic rigid kinematics: if this remote player is a Follower holding hands,
-    // compute their render pose directly from their Leader (local player or another remote player)
+    // Deterministic lead-follow kinematics:
+    // While holdingRole === 'follower', ignore delayed network packets for Follower and
+    // derive Follower's pose strictly from Leader's smoothed transform on every client.
     let targetYaw = data.rotationY
+    let effectiveSpeed = 0
     let effectiveMoving = data.isMoving
-    let lerpRate = 10
 
     if (data.holdingRole === 'follower' && data.holdingWithId) {
       const myId = getLocalIdentity()
       const leaderIsLocal = Boolean(myId && data.holdingWithId === myId)
-      const leader = leaderIsLocal
+      const smoothedLeader = smoothedPlayerTransforms.get(data.holdingWithId)
+      const rawLeader = leaderIsLocal
         ? localPlayerState
         : remotePlayersMap.get(data.holdingWithId)
+      const leader = smoothedLeader ?? (rawLeader ? {
+        x: rawLeader.x,
+        y: rawLeader.y,
+        z: rawLeader.z,
+        rotationY: rawLeader.rotationY,
+        speed: rawLeader.isMoving ? 6.4 : 0,
+      } : null)
+
       if (leader) {
         const locked = getHandHoldFollowerPos(leader.x, leader.y, leader.z, leader.rotationY)
+        const followAlpha = 1 - Math.exp(-(leaderIsLocal ? 28 : 22) * dt)
         targetPos.set(locked.x, locked.y, locked.z)
+        group.position.lerp(targetPos, followAlpha)
         targetYaw = locked.rotationY
-        effectiveMoving = leader.isMoving
-        lerpRate = leaderIsLocal ? 24 : 16
+        effectiveSpeed = leader.speed
+        effectiveMoving = effectiveSpeed > 0.2
       } else {
+        const dampAlpha = 1 - Math.exp(-14 * dt)
         targetPos.set(data.x, data.y, data.z)
+        group.position.lerp(targetPos, dampAlpha)
+        effectiveSpeed = dt > 0 ? Math.hypot(group.position.x - prevX, group.position.z - prevZ) / dt : 0
       }
     } else {
+      // Frame-rate-independent exponential smoothing for Leaders & free-roaming players
+      const dampAlpha = 1 - Math.exp(-14 * dt)
       targetPos.set(data.x, data.y, data.z)
+      group.position.lerp(targetPos, dampAlpha)
+      effectiveSpeed = dt > 0 ? Math.hypot(group.position.x - prevX, group.position.z - prevZ) / dt : 0
+      effectiveMoving = data.isMoving || effectiveSpeed > 0.3
     }
 
-    group.position.lerp(targetPos, Math.min(1, dt * lerpRate))
-
+    const yawAlpha = 1 - Math.exp(-14 * dt)
     let angleDiff = targetYaw - group.rotation.y
     while (angleDiff > Math.PI) angleDiff -= Math.PI * 2
     while (angleDiff < -Math.PI) angleDiff += Math.PI * 2
-    group.rotation.y += angleDiff * Math.min(1, dt * lerpRate)
+    group.rotation.y += angleDiff * yawAlpha
+
+    // Publish this player's smoothed transform so any Follower tracks it with zero jitter
+    smoothedPlayerTransforms.set(identity, {
+      x: group.position.x,
+      y: group.position.y,
+      z: group.position.z,
+      rotationY: group.rotation.y,
+      speed: effectiveSpeed,
+    })
 
     const emote = data.emote
     if (effectiveMoving) {
-      walkPhaseRef.current += dt * 9.5
+      const walkRate = effectiveSpeed > 0.2 ? Math.min(14, Math.max(6.5, effectiveSpeed * 1.55)) : 9.5
+      walkPhaseRef.current += dt * walkRate
       emoteTimeRef.current = 0
     } else {
       walkPhaseRef.current = 0
@@ -221,11 +252,11 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     if (data.holdingWithId) {
       const holdBob = Math.sin(state.clock.elapsedTime * 5) * 0.06
       if (data.holdingRole === 'leader') {
-        rightArmX = -0.38 + holdBob
-        rightArmZ = 0.12
+        rightArmX = 0.50 + holdBob
+        rightArmZ = -0.14
       } else if (data.holdingRole === 'follower') {
-        leftArmX = -0.38 + holdBob
-        leftArmZ = -0.12
+        leftArmX = -0.52 + holdBob
+        leftArmZ = 0.32
       }
     }
 
@@ -308,9 +339,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         isShowingOff={isShowingOff}
         showHearts={remoteHoldingRole === 'leader' || remoteEmote === 'love'}
         heartAnchor={
-          remoteHoldingRole === 'leader'
-            ? [HAND_HOLD_SIDE_OFFSET / 2, 0.92, 0.22]
-            : [0, 1.55, 0.38]
+          remoteHoldingRole === 'leader' ? [0.37, 0.96, -0.24] : [0, 1.55, 0.38]
         }
       />
 

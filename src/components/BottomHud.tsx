@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Smile } from 'lucide-react'
 import ChatInput from './ChatInput'
 import ChatHistory from './ChatHistory'
 import {
@@ -11,14 +10,14 @@ import {
   type PlayerEmote,
 } from '../hooks/usePlayerSync'
 
-const EMOTE_OPTIONS: Array<{ id: PlayerEmote; key: string; icon: string; label: string }> = [
-  { id: 'wave', key: '1', icon: '👋', label: 'โบกมือ' },
-  { id: 'dance', key: '2', icon: '💃', label: 'เต้น' },
-  { id: 'dance2', key: '3', icon: '🕺', label: 'เต้นดุ๊กดิ๊ก' },
-  { id: 'sit', key: '4', icon: '🪑', label: 'นั่งพัก' },
-  { id: 'sleep', key: '5', icon: '😴', label: 'นอนเล่น' },
-  { id: 'cheer', key: '6', icon: '🙌', label: 'ดีใจ' },
-  { id: 'love', key: '7', icon: '💗', label: 'ส่งใจ' },
+const EMOTE_OPTIONS: Array<{ id: PlayerEmote; key: string; label: string }> = [
+  { id: 'wave', key: '1', label: 'โบกมือ' },
+  { id: 'dance', key: '2', label: 'เต้น' },
+  { id: 'dance2', key: '3', label: 'เต้นดุ๊กดิ๊ก' },
+  { id: 'sit', key: '4', label: 'นั่งพัก' },
+  { id: 'sleep', key: '5', label: 'นอนเล่น' },
+  { id: 'cheer', key: '6', label: 'ดีใจ' },
+  { id: 'love', key: '7', label: 'ส่งใจ' },
 ]
 
 export default function BottomHud() {
@@ -170,7 +169,7 @@ export default function BottomHud() {
                       overflow: 'hidden',
                     }}
                   >
-                    <span>{opt.icon}</span>
+                    <span style={{ opacity: 0.62, fontSize: 10 }}>[{opt.key}]</span>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {opt.label}
                     </span>
@@ -187,11 +186,11 @@ export default function BottomHud() {
               e.stopPropagation()
               setEmoteMenuOpen((prev) => !prev)
             }}
-            aria-label="เลือกท่าทาง Emote"
+            aria-label="เลือกท่าทาง"
             title="ท่าทาง (ปุ่มลัด 1–7)"
             style={{
               height: 28,
-              padding: '0 11px',
+              padding: '0 12px',
               borderRadius: 999,
               border:
                 emoteMenuOpen || activeOpt
@@ -208,13 +207,12 @@ export default function BottomHud() {
               fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 5,
+              justifyContent: 'center',
               cursor: 'pointer',
               boxShadow: '0 3px 10px rgba(0, 0, 0, 0.16)',
               whiteSpace: 'nowrap',
             }}
           >
-            {activeOpt ? <span>{activeOpt.icon}</span> : <Smile size={13} />}
             <span>{activeOpt ? activeOpt.label : 'ท่าทาง'}</span>
           </button>
         </div>
