@@ -31,6 +31,8 @@ import {
 } from './components/EconomyHud'
 import { isFishItemId } from './hooks/useGameEconomy'
 import ChristmasCabinZone, { isBlockedByChristmasZone } from './components/ChristmasCabinZone'
+import ChristmasLeaderboards from './components/ChristmasLeaderboards'
+import { HandHoldHud, PlayerProfileModal } from './components/PlayerSocialHud'
 import {
   GiftInteractionHud,
   GiftShopModal,
@@ -51,6 +53,7 @@ import {
   clearLocalOccupancy,
   localPlayerState,
   pendingSeatTarget,
+  remotePlayersMap,
   setLocalEmote,
   setPendingSeatTarget,
   subscribeLocalUi,
@@ -60,6 +63,8 @@ import {
   virtualMoveInput,
   wardrobeOpen,
   type AvatarConfig,
+  type HoldingRole,
+  type PlayerEmote,
 } from './hooks/usePlayerSync'
 import './App.css'
 
@@ -772,6 +777,10 @@ function PlayerCharacter() {
   const [isFishing, setIsFishing] = useState(Boolean(localPlayerState.isFishing))
   const [heldItemId, setHeldItemId] = useState<string | null>(localPlayerState.heldItemId ?? null)
   const [isShowingOff, setIsShowingOff] = useState(false)
+  const [localEmoteState, setLocalEmoteState] = useState<PlayerEmote>(localPlayerState.emote)
+  const [holdingRoleState, setHoldingRoleState] = useState<HoldingRole | null>(
+    localPlayerState.holdingRole ?? null,
+  )
   const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState('')
   const [htmlReady, setHtmlReady] = useState(false)
@@ -790,6 +799,8 @@ function PlayerCharacter() {
       setIsHoldingRod(Boolean(localPlayerState.isHoldingRod))
       setIsFishing(Boolean(localPlayerState.isFishing))
       setHeldItemId(localPlayerState.heldItemId ?? null)
+      setLocalEmoteState(localPlayerState.emote)
+      setHoldingRoleState(localPlayerState.holdingRole ?? null)
       const { chatText, chatTimestamp } = localPlayerState
       if (chatText && Date.now() - chatTimestamp < 5000) {
         setBubbleText(chatText)
@@ -989,7 +1000,9 @@ function PlayerCharacter() {
     const keyMoveX = typing ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0)
     const moveZ = keyMoveZ !== 0 ? keyMoveZ : virtualMoveInput.z
     const moveX = keyMoveX !== 0 ? keyMoveX : virtualMoveInput.x
-    const isMoving = moveX !== 0 || moveZ !== 0
+    const isFollowerHolding =
+      Boolean(localPlayerState.holdingWithId) && localPlayerState.holdingRole === 'follower'
+    let isMoving = !isFollowerHolding && (moveX !== 0 || moveZ !== 0)
     const isRunning = Boolean(keys.ShiftLeft || keys.ShiftRight)
     const speed = isRunning ? 10.5 : 6.4
 
@@ -1000,7 +1013,38 @@ function PlayerCharacter() {
       setPendingSeatTarget(null)
     }
 
-    if (isMoving) {
+    if (isFollowerHolding && localPlayerState.holdingWithId) {
+      const leader = remotePlayersMap.get(localPlayerState.holdingWithId)
+      if (leader) {
+        if (localPlayerState.emote !== 'idle') {
+          setLocalEmote('idle')
+        }
+        // Walk side-by-side on leader's right hand (~0.92 units offset)
+        const offsetX = Math.cos(leader.rotationY) * 0.92
+        const offsetZ = -Math.sin(leader.rotationY) * 0.92
+        const goalX = THREE.MathUtils.clamp(leader.x + offsetX, -WORLD_LIMIT_X, WORLD_LIMIT_X)
+        const goalZ = THREE.MathUtils.clamp(
+          leader.z + offsetZ,
+          WORLD_LIMIT_Z_MIN,
+          WORLD_LIMIT_Z_MAX,
+        )
+        const prevX = player.position.x
+        const prevZ = player.position.z
+        player.position.x = THREE.MathUtils.lerp(player.position.x, goalX, Math.min(1, dt * 8.5))
+        player.position.z = THREE.MathUtils.lerp(player.position.z, goalZ, Math.min(1, dt * 8.5))
+        player.position.y = THREE.MathUtils.lerp(player.position.y, leader.y, Math.min(1, dt * 10))
+        targetRotationY.current = leader.rotationY
+        const stepDist = Math.hypot(player.position.x - prevX, player.position.z - prevZ)
+        isMoving = leader.isMoving || stepDist > 0.012
+        if (isMoving) {
+          walkPhaseRef.current += dt * 9.5
+          emoteTimeRef.current = 0
+        } else {
+          walkPhaseRef.current = 0
+          emoteTimeRef.current += dt
+        }
+      }
+    } else if (isMoving) {
       clearLocalOccupancy()
       if (localPlayerState.emote !== 'idle') {
         setLocalEmote('idle')
@@ -1069,6 +1113,7 @@ function PlayerCharacter() {
     const t = emoteTimeRef.current
     const emote = localPlayerState.emote
     let bob = 0
+    let bodyRotX = 0
     let bodyRotZ = 0
     let leftLegX = 0
     let rightLegX = 0
@@ -1097,16 +1142,61 @@ function PlayerCharacter() {
       rightArmZ = 2.2 - Math.sin(t * 7) * 0.5
       leftLegX = Math.sin(t * 7) * 0.25
       rightLegX = -Math.sin(t * 7) * 0.25
+    } else if (emote === 'dance2') {
+      // Bouncy alternating cute wiggle dance
+      bob = Math.abs(Math.sin(t * 8.5)) * 0.14
+      bodyRotZ = Math.sin(t * 4.25) * 0.18
+      leftArmX = -0.5 + Math.sin(t * 8.5) * 0.6
+      rightArmX = -0.5 - Math.sin(t * 8.5) * 0.6
+      leftArmZ = -0.95 - Math.max(0, Math.sin(t * 8.5)) * 1.15
+      rightArmZ = 0.95 + Math.max(0, -Math.sin(t * 8.5)) * 1.15
+      leftLegX = Math.sin(t * 4.25) * 0.2
+      rightLegX = -Math.sin(t * 4.25) * 0.2
     } else if (emote === 'sit') {
       bob = -0.28
       leftLegX = -Math.PI / 2.2
       rightLegX = -Math.PI / 2.2
       leftArmX = -0.25
       rightArmX = -0.25
+    } else if (emote === 'sleep') {
+      // Lay flat on the ground with gentle breathing sway
+      bodyRotX = -Math.PI / 2
+      bob = 0.26 + Math.sin(t * 2.1) * 0.015
+      leftArmZ = -0.22 + Math.sin(t * 2.1) * 0.04
+      rightArmZ = 0.22 - Math.sin(t * 2.1) * 0.04
+      leftLegX = 0.08
+      rightLegX = -0.06
+    } else if (emote === 'cheer') {
+      bob = Math.abs(Math.sin(t * 7.5)) * 0.26
+      leftArmX = -0.2
+      rightArmX = -0.2
+      leftArmZ = -2.75 + Math.sin(t * 10) * 0.22
+      rightArmZ = 2.75 - Math.sin(t * 10) * 0.22
+      leftLegX = -Math.abs(Math.sin(t * 7.5)) * 0.22
+      rightLegX = -Math.abs(Math.sin(t * 7.5)) * 0.22
+    } else if (emote === 'love') {
+      bob = Math.sin(t * 4) * 0.04
+      bodyRotX = 0.08
+      leftArmX = -1.15 + Math.sin(t * 3.5) * 0.08
+      rightArmX = -1.15 + Math.sin(t * 3.5) * 0.08
+      leftArmZ = 0.28
+      rightArmZ = -0.28
     } else if (player.position.y > 0.001) {
       player.position.y = THREE.MathUtils.lerp(player.position.y, 0, Math.min(1, dt * 16))
     } else {
       player.position.y = 0
+    }
+
+    // Cute inner-arm hold pose while holding hands
+    if (localPlayerState.holdingWithId) {
+      const holdSwing = isMoving ? Math.sin(walkPhaseRef.current) * 0.14 : Math.sin(t * 2.4) * 0.05
+      if (localPlayerState.holdingRole === 'leader') {
+        rightArmX = -0.42 + holdSwing
+        rightArmZ = 0.58
+      } else if (localPlayerState.holdingRole === 'follower') {
+        leftArmX = -0.42 + holdSwing
+        leftArmZ = -0.58
+      }
     }
 
     const holdingFishNow =
@@ -1140,6 +1230,7 @@ function PlayerCharacter() {
 
     if (bodyBounceRef.current) {
       bodyBounceRef.current.position.y = THREE.MathUtils.lerp(bodyBounceRef.current.position.y, bob, dt * 14)
+      bodyBounceRef.current.rotation.x = THREE.MathUtils.lerp(bodyBounceRef.current.rotation.x, bodyRotX, dt * 12)
       bodyBounceRef.current.rotation.z = THREE.MathUtils.lerp(bodyBounceRef.current.rotation.z, bodyRotZ, dt * 14)
     }
     if (leftLegRef.current && rightLegRef.current && leftArmRef.current && rightArmRef.current) {
@@ -1194,6 +1285,10 @@ function PlayerCharacter() {
         isFishing={isFishing}
         heldItemId={heldItemId}
         isShowingOff={isShowingOff}
+        showHearts={holdingRoleState === 'leader' || localEmoteState === 'love'}
+        heartAnchor={
+          holdingRoleState === 'leader' ? [0.48, 1.15, 0.2] : [0, 1.55, 0.38]
+        }
       />
 
       {/* Name Tag (CanvasTexture sprite) */}
@@ -1273,6 +1368,7 @@ function SceneContent() {
       <GiftShopScene />
       <PondFishingSystem />
       <ChristmasCabinZone />
+      <ChristmasLeaderboards />
       <PlayerCharacter />
       <RemotePlayers />
     </>
@@ -1379,6 +1475,8 @@ export default function App() {
           <InventoryModal />
           <FishShopModal />
           <GiftShopModal />
+          <PlayerProfileModal />
+          <HandHoldHud />
         </>
       )}
 

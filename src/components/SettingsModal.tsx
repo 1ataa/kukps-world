@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Camera, Moon, Settings, Sun, Sunset, Users, Volume2, VolumeX, X } from 'lucide-react'
 import {
   setMusicVolume,
@@ -11,6 +11,11 @@ import {
   useAppSettings,
   type TimeOfDay,
 } from '../hooks/useAppSettings'
+import {
+  MAX_BIO_LENGTH,
+  loadLocalBio,
+  setLocalBio,
+} from '../hooks/usePlayerSync'
 
 const TIME_OPTIONS: Array<{ id: TimeOfDay; label: string; icon: typeof Sun }> = [
   { id: 'day', label: 'กลางวัน', icon: Sun },
@@ -205,6 +210,7 @@ export function PhotoModeButton() {
 
 export function SettingsButtonAndPopover() {
   const s = useAppSettings()
+  const [bioDraft, setBioDraft] = useState<string>(() => loadLocalBio())
 
   const musicPct = s.musicMuted ? 0 : Math.round(s.musicVolume * 100)
   const voicePct = s.voiceMuted ? 0 : Math.round(s.voiceVolume * 100)
@@ -409,6 +415,51 @@ export function SettingsButtonAndPopover() {
                 style={{ flex: 1, accentColor: '#0284c7', cursor: 'pointer', touchAction: 'pan-x' }}
               />
             </div>
+          </div>
+
+          {/* Bio Editor */}
+          <div style={{ borderTop: '1px solid rgba(15, 23, 42, 0.08)', paddingTop: 10 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 5,
+              }}
+            >
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#374151' }}>
+                แนะนำตัว (Bio)
+              </span>
+              <span style={{ fontSize: 10.5, color: '#6b7280' }}>
+                {bioDraft.length}/{MAX_BIO_LENGTH}
+              </span>
+            </div>
+            <input
+              type="text"
+              value={bioDraft}
+              maxLength={MAX_BIO_LENGTH}
+              placeholder="เขียนแนะนำตัวสั้นๆ..."
+              aria-label="แนะนำตัว (Bio)"
+              className="text-base"
+              onKeyDown={(e) => e.stopPropagation()}
+              onKeyUp={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                const v = e.target.value.slice(0, MAX_BIO_LENGTH)
+                setBioDraft(v)
+                setLocalBio(v)
+              }}
+              style={{
+                width: '100%',
+                padding: '6px 10px',
+                borderRadius: 10,
+                border: '1px solid rgba(16, 185, 129, 0.35)',
+                background: '#ffffff',
+                color: '#1f2937',
+                fontSize: 16,
+                outline: 'none',
+                boxSizing: 'border-box',
+              }}
+            />
           </div>
         </div>
       )}

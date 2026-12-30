@@ -5,6 +5,7 @@ import {
   RARITY_META,
   clearLastCatch,
   economyState,
+  getGiftDef,
   isFishItemId,
   sellAllFish,
   sellInventoryItem,
@@ -267,9 +268,135 @@ export function CatchToast() {
   )
 }
 
+type InventoryTab = 'fish' | 'gift' | 'tools'
+
 export function InventoryModal() {
   const eco = useEconomySnapshot()
+  const [activeTab, setActiveTab] = useState<InventoryTab>('fish')
+
+  useEffect(() => {
+    if (eco.inventoryOpen) {
+      setActiveTab('fish')
+    }
+  }, [eco.inventoryOpen])
+
   if (!eco.inventoryOpen) return null
+
+  const isGiftEntry = (item: EconomyState['inventory'][number]) =>
+    item.category === 'gift' || Boolean(getGiftDef(item.id))
+
+  const fishList = eco.inventory.filter((item) => !isGiftEntry(item))
+  const giftList = eco.inventory.filter((item) => isGiftEntry(item))
+  const toolCount = eco.hasFishingRod ? 1 : 0
+
+  const tabs: Array<{ id: InventoryTab; label: string; count: number }> = [
+    { id: 'fish', label: 'ปลา', count: fishList.length },
+    { id: 'gift', label: 'ของขวัญ', count: giftList.length },
+    { id: 'tools', label: 'อุปกรณ์', count: toolCount },
+  ]
+
+  const renderItemList = (list: EconomyState['inventory'], emptyTitle: string, emptyHint: string) => {
+    if (list.length === 0) {
+      return (
+        <div
+          style={{
+            padding: '26px 16px',
+            textAlign: 'center',
+            color: '#6b7280',
+            fontSize: 13,
+            background: '#f8fafc',
+            borderRadius: 14,
+            border: '1px dashed #cbd5e1',
+          }}
+        >
+          <Fish size={26} style={{ opacity: 0.4, marginBottom: 6 }} />
+          <div>{emptyTitle}</div>
+          <div style={{ fontSize: 11.5, marginTop: 2 }}>{emptyHint}</div>
+        </div>
+      )
+    }
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {list.map((item) => {
+          const isGift = isGiftEntry(item)
+          const isFish = !isGift && isFishItemId(item.id)
+          const canHold = isGift || isFish
+          const isHeld = canHold && eco.heldItemId === item.id
+          const meta = RARITY_META[item.rarity]
+          return (
+            <div
+              key={item.id}
+              style={{
+                padding: '9px 12px',
+                borderRadius: 12,
+                background: isHeld ? (isGift ? '#fdf2f8' : '#ecfdf5') : '#ffffff',
+                border: `1.5px solid ${isGift ? '#f472b6' : meta.border}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 24 }}>{item.icon}</span>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 13, fontWeight: 700 }}>{item.name}</span>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: '1px 6px',
+                        borderRadius: 999,
+                        background: isGift ? '#fce7f3' : meta.bg,
+                        color: isGift ? '#be185d' : meta.color,
+                      }}
+                    >
+                      {isGift ? 'ของขวัญ' : meta.label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: '#6b7280' }}>
+                    จำนวน x{item.quantity}
+                    {!isGift && (
+                      <>
+                        {' '}• ราคาตัวละ{' '}
+                        <strong style={{ color: '#059669' }}>{item.price} ฿</strong>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {canHold && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggleHoldItem(item.id)
+                  }}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 999,
+                    border: `1px solid ${isGift ? '#ec4899' : '#059669'}`,
+                    background: isHeld ? (isGift ? '#ec4899' : '#059669') : '#ffffff',
+                    color: isHeld ? '#ffffff' : isGift ? '#be185d' : '#047857',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {isHeld ? 'เก็บ' : 'ถือ'}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
 
   return (
     <div
@@ -285,9 +412,14 @@ export function InventoryModal() {
         justifyContent: 'center',
         padding: 16,
       }}
-      onClick={() => setInventoryOpen(false)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        setInventoryOpen(false)
+      }}
     >
       <div
+        onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 'min(420px, calc(100vw - 24px))',
@@ -301,7 +433,7 @@ export function InventoryModal() {
           color: '#1f2937',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
           <div>
             <div style={{ fontSize: 16, fontWeight: 800, color: '#065f46' }}>
               🎒 กระเป๋าเป้ / Inventory
@@ -331,144 +463,130 @@ export function InventoryModal() {
           </button>
         </div>
 
-        {/* Fishing Rod Card */}
+        {/* Category Tabs: ปลา / ของขวัญ / อุปกรณ์ */}
         <div
           style={{
-            padding: '10px 12px',
-            borderRadius: 14,
-            background: eco.hasFishingRod ? '#ecfdf5' : '#f8fafc',
-            border: `1.5px solid ${eco.hasFishingRod ? '#6ee7b7' : '#e2e8f0'}`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 5,
+            padding: 4,
+            borderRadius: 12,
+            background: 'rgba(16, 185, 129, 0.1)',
             marginBottom: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 22 }}>🎣</span>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#065f46' }}>เบ็ดตกปลา</div>
-              <div style={{ fontSize: 11, color: '#6b7280' }}>
-                {eco.hasFishingRod
-                  ? eco.isHoldingRod
-                    ? 'กำลังถืออยู่ (กด F ข้างบ่อเพื่อตกปลา)'
-                    : 'เก็บอยู่ในกระเป๋า'
-                  : 'ไปหยิบฟรีได้ที่จุดตกปลาริมสระ'}
-              </div>
-            </div>
-          </div>
-          {eco.hasFishingRod && (
-            <button
-              type="button"
-              onClick={toggleHoldRod}
-              style={{
-                padding: '5px 12px',
-                borderRadius: 999,
-                border: '1px solid #059669',
-                background: eco.isHoldingRod ? '#059669' : '#ffffff',
-                color: eco.isHoldingRod ? '#ffffff' : '#059669',
-                fontSize: 11.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {eco.isHoldingRod ? 'เก็บเบ็ด' : 'ถือเบ็ด'}
-            </button>
-          )}
-        </div>
-
-        {/* Items list */}
-        {eco.inventory.length === 0 ? (
-          <div
-            style={{
-              padding: '28px 16px',
-              textAlign: 'center',
-              color: '#6b7280',
-              fontSize: 13,
-              background: '#f8fafc',
-              borderRadius: 14,
-              border: '1px dashed #cbd5e1',
-            }}
-          >
-            <Fish size={28} style={{ opacity: 0.45, marginBottom: 6 }} />
-            <div>ยังไม่มีปลาหรือไอเทมในกระเป๋า</div>
-            <div style={{ fontSize: 11.5, marginTop: 2 }}>ลองหยิบเบ็ดแล้วไปตกปลาที่สระพระพิรุณดูนะ!</div>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {eco.inventory.map((item) => {
-              const isGift = item.category === 'gift'
-              const isFish = !isGift && isFishItemId(item.id)
-              const canHold = isGift || isFish
-              const isHeld = canHold && eco.heldItemId === item.id
-              const meta = RARITY_META[item.rarity]
-              return (
-                <div
-                  key={item.id}
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setActiveTab(tab.id)
+                }}
+                style={{
+                  height: 30,
+                  borderRadius: 9,
+                  border: 'none',
+                  background: active ? '#059669' : 'transparent',
+                  color: active ? '#ffffff' : '#065f46',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>{tab.label}</span>
+                <span
                   style={{
-                    padding: '9px 12px',
-                    borderRadius: 12,
-                    background: isHeld ? (isGift ? '#fdf2f8' : '#ecfdf5') : '#ffffff',
-                    border: `1.5px solid ${isGift ? '#f472b6' : meta.border}`,
-                    display: 'flex',
+                    minWidth: 18,
+                    height: 18,
+                    padding: '0 5px',
+                    borderRadius: 999,
+                    background: active ? 'rgba(255,255,255,0.22)' : 'rgba(5, 150, 105, 0.14)',
+                    color: active ? '#ffffff' : '#047857',
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    display: 'inline-flex',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
+                    justifyContent: 'center',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 24 }}>{item.icon}</span>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 13, fontWeight: 700 }}>{item.name}</span>
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 800,
-                            padding: '1px 6px',
-                            borderRadius: 999,
-                            background: isGift ? '#fce7f3' : meta.bg,
-                            color: isGift ? '#be185d' : meta.color,
-                          }}
-                        >
-                          {isGift ? 'ของขวัญ' : meta.label}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: '#6b7280' }}>
-                        จำนวน x{item.quantity}
-                        {!isGift && (
-                          <>
-                            {' '}• ราคาตัวละ{' '}
-                            <strong style={{ color: '#059669' }}>{item.price} ฿</strong>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                  {tab.count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
 
-                  {canHold && (
-                    <button
-                      type="button"
-                      onClick={() => toggleHoldItem(item.id)}
-                      style={{
-                        padding: '5px 12px',
-                        borderRadius: 999,
-                        border: `1px solid ${isGift ? '#ec4899' : '#059669'}`,
-                        background: isHeld ? (isGift ? '#ec4899' : '#059669') : '#ffffff',
-                        color: isHeld ? '#ffffff' : (isGift ? '#be185d' : '#047857'),
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {isHeld ? 'เก็บ' : 'ถือ'}
-                    </button>
-                  )}
+        {/* Tab Content */}
+        {activeTab === 'fish' &&
+          renderItemList(
+            fishList,
+            'ยังไม่มีปลาในกระเป๋า',
+            'ลองหยิบเบ็ดแล้วไปตกปลาที่สระพระพิรุณดูนะ!',
+          )}
+
+        {activeTab === 'gift' &&
+          renderItemList(
+            giftList,
+            'ยังไม่มีของขวัญในกระเป๋า',
+            'แวะซื้อดอกไม้หรือตุ๊กตาหมีได้ที่ร้านดอกไม้ & ตุ๊กตา!',
+          )}
+
+        {activeTab === 'tools' && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 14,
+              background: eco.hasFishingRod ? '#ecfdf5' : '#f8fafc',
+              border: `1.5px solid ${eco.hasFishingRod ? '#6ee7b7' : '#e2e8f0'}`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 22 }}>🎣</span>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#065f46' }}>เบ็ดตกปลา</div>
+                <div style={{ fontSize: 11, color: '#6b7280' }}>
+                  {eco.hasFishingRod
+                    ? eco.isHoldingRod
+                      ? 'กำลังถืออยู่ (กด F ข้างบ่อเพื่อตกปลา)'
+                      : 'เก็บอยู่ในกระเป๋า'
+                    : 'ไปหยิบฟรีได้ที่จุดตกปลาริมสระ'}
                 </div>
-              )
-            })}
+              </div>
+            </div>
+            {eco.hasFishingRod && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleHoldRod()
+                }}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: 999,
+                  border: '1px solid #059669',
+                  background: eco.isHoldingRod ? '#059669' : '#ffffff',
+                  color: eco.isHoldingRod ? '#ffffff' : '#059669',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {eco.isHoldingRod ? 'เก็บเบ็ด' : 'ถือเบ็ด'}
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -8,9 +8,12 @@ import {
   getRemotePlayerIds,
   localPlayerState,
   remotePlayersMap,
+  setSelectedProfileId,
   subscribeRemoteChat,
   subscribeRemoteRoster,
   type AvatarConfig,
+  type HoldingRole,
+  type PlayerEmote,
 } from '../hooks/usePlayerSync'
 import { isFishItemId } from '../hooks/useGameEconomy'
 import AvatarMesh from './AvatarMesh'
@@ -50,6 +53,12 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState<string>('')
   const [withinLabelRange, setWithinLabelRange] = useState<boolean>(true)
+  const [remoteEmote, setRemoteEmote] = useState<PlayerEmote>(
+    () => remotePlayersMap.get(identity)?.emote ?? 'idle',
+  )
+  const [remoteHoldingRole, setRemoteHoldingRole] = useState<HoldingRole | null>(
+    () => remotePlayersMap.get(identity)?.holdingRole ?? null,
+  )
 
   const targetPos = useMemo(() => new THREE.Vector3(), [])
 
@@ -60,6 +69,9 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       const d = Math.hypot(localPlayerState.x - data.x, localPlayerState.z - data.z)
       const near = d <= NAME_TAG_MAX_RANGE
       setWithinLabelRange((prev) => (prev === near ? prev : near))
+      setRemoteEmote((prev) => (prev === data.emote ? prev : data.emote))
+      const nextRole = data.holdingRole ?? null
+      setRemoteHoldingRole((prev) => (prev === nextRole ? prev : nextRole))
     }
     checkDist()
     const id = window.setInterval(checkDist, 180)
@@ -110,6 +122,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
     const t = emoteTimeRef.current
     let bob = 0
+    let bodyRotX = 0
     let bodyRotZ = 0
     let leftLegX = 0
     let rightLegX = 0
@@ -138,12 +151,54 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       rightArmZ = 2.2 - Math.sin(t * 7) * 0.5
       leftLegX = Math.sin(t * 7) * 0.25
       rightLegX = -Math.sin(t * 7) * 0.25
+    } else if (emote === 'dance2') {
+      bob = Math.abs(Math.sin(t * 8.5)) * 0.14
+      bodyRotZ = Math.sin(t * 4.25) * 0.18
+      leftArmX = -0.5 + Math.sin(t * 8.5) * 0.6
+      rightArmX = -0.5 - Math.sin(t * 8.5) * 0.6
+      leftArmZ = -0.95 - Math.max(0, Math.sin(t * 8.5)) * 1.15
+      rightArmZ = 0.95 + Math.max(0, -Math.sin(t * 8.5)) * 1.15
+      leftLegX = Math.sin(t * 4.25) * 0.2
+      rightLegX = -Math.sin(t * 4.25) * 0.2
     } else if (emote === 'sit') {
       bob = -0.28
       leftLegX = -Math.PI / 2.2
       rightLegX = -Math.PI / 2.2
       leftArmX = -0.25
       rightArmX = -0.25
+    } else if (emote === 'sleep') {
+      bodyRotX = -Math.PI / 2
+      bob = 0.26 + Math.sin(t * 2.1) * 0.015
+      leftArmZ = -0.22 + Math.sin(t * 2.1) * 0.04
+      rightArmZ = 0.22 - Math.sin(t * 2.1) * 0.04
+      leftLegX = 0.08
+      rightLegX = -0.06
+    } else if (emote === 'cheer') {
+      bob = Math.abs(Math.sin(t * 7.5)) * 0.26
+      leftArmX = -0.2
+      rightArmX = -0.2
+      leftArmZ = -2.75 + Math.sin(t * 10) * 0.22
+      rightArmZ = 2.75 - Math.sin(t * 10) * 0.22
+      leftLegX = -Math.abs(Math.sin(t * 7.5)) * 0.22
+      rightLegX = -Math.abs(Math.sin(t * 7.5)) * 0.22
+    } else if (emote === 'love') {
+      bob = Math.sin(t * 4) * 0.04
+      bodyRotX = 0.08
+      leftArmX = -1.15 + Math.sin(t * 3.5) * 0.08
+      rightArmX = -1.15 + Math.sin(t * 3.5) * 0.08
+      leftArmZ = 0.28
+      rightArmZ = -0.28
+    }
+
+    if (data.holdingWithId) {
+      const holdSwing = data.isMoving ? Math.sin(walkPhaseRef.current) * 0.14 : Math.sin(t * 2.4) * 0.05
+      if (data.holdingRole === 'leader') {
+        rightArmX = -0.42 + holdSwing
+        rightArmZ = 0.58
+      } else if (data.holdingRole === 'follower') {
+        leftArmX = -0.42 + holdSwing
+        leftArmZ = -0.58
+      }
     }
 
     if (data.isFishing !== fishing) setFishing(Boolean(data.isFishing))
@@ -179,6 +234,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
     if (bodyBounceRef.current) {
       bodyBounceRef.current.position.y = THREE.MathUtils.lerp(bodyBounceRef.current.position.y, bob, dt * 14)
+      bodyBounceRef.current.rotation.x = THREE.MathUtils.lerp(bodyBounceRef.current.rotation.x, bodyRotX, dt * 12)
       bodyBounceRef.current.rotation.z = THREE.MathUtils.lerp(bodyBounceRef.current.rotation.z, bodyRotZ, dt * 14)
     }
     if (leftLegRef.current && rightLegRef.current && leftArmRef.current && rightArmRef.current) {
@@ -196,7 +252,21 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const startRotY = initial ? initial.rotationY : 0
 
   return (
-    <group ref={groupRef} position={startPos} rotation={[0, startRotY, 0]}>
+    <group
+      ref={groupRef}
+      position={startPos}
+      rotation={[0, startRotY, 0]}
+      onClick={(e) => {
+        e.stopPropagation()
+        setSelectedProfileId(identity)
+      }}
+    >
+      {/* Invisible click hitbox for effortless mobile tapping */}
+      <mesh position={[0, 1.05, 0]}>
+        <boxGeometry args={[0.95, 2.1, 0.75]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
       <AvatarMesh
         avatar={avatar}
         bodyBounceRef={bodyBounceRef}
@@ -208,6 +278,10 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         isFishing={fishing}
         heldItemId={heldItemId}
         isShowingOff={isShowingOff}
+        showHearts={remoteHoldingRole === 'leader' || remoteEmote === 'love'}
+        heartAnchor={
+          remoteHoldingRole === 'leader' ? [0.48, 1.15, 0.2] : [0, 1.55, 0.38]
+        }
       />
 
       {/* Name Tag (CanvasTexture sprite, hidden beyond 24 units) */}

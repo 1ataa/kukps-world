@@ -1,8 +1,49 @@
-import type { RefObject } from 'react'
-import type * as THREE from 'three'
+import { useRef, type RefObject } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
 import { DEFAULT_AVATAR, type AvatarConfig } from '../hooks/usePlayerSync'
 import { isFishItemId } from '../hooks/useGameEconomy'
 import HeldFishModel from './HeldFishModel'
+
+// Shared low-poly geometry & materials for cute pastel floating hearts (no pointLight)
+const HEART_GEO = new THREE.OctahedronGeometry(0.08, 0)
+const HEART_MAT_PINK = new THREE.MeshBasicMaterial({ color: '#f9a8d4', transparent: true, opacity: 0.85 })
+const HEART_MAT_ROSE = new THREE.MeshBasicMaterial({ color: '#fda4af', transparent: true, opacity: 0.85 })
+const HEART_MAT_LAV = new THREE.MeshBasicMaterial({ color: '#f0abfc', transparent: true, opacity: 0.82 })
+
+function PastelFloatingHearts({
+  anchor = [0, 1.45, 0.35] as [number, number, number],
+}: {
+  anchor?: [number, number, number]
+}) {
+  const h0 = useRef<THREE.Mesh>(null)
+  const h1 = useRef<THREE.Mesh>(null)
+  const h2 = useRef<THREE.Mesh>(null)
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime
+    const refs = [h0.current, h1.current, h2.current]
+    for (let i = 0; i < refs.length; i++) {
+      const m = refs[i]
+      if (!m) continue
+      const phase = (t * 0.72 + i * 0.33) % 1
+      const y = phase * 0.72
+      const x = Math.sin(t * 2.6 + i * 2.1) * 0.14 + (i - 1) * 0.12
+      const scale = Math.sin(phase * Math.PI) * (0.7 + i * 0.12)
+      m.position.set(x, y, 0)
+      m.rotation.y = t * 2.2 + i
+      m.scale.set(scale * 1.1, scale * 0.95, scale * 0.6)
+    }
+  })
+
+  return (
+    <group position={anchor}>
+      <mesh ref={h0} geometry={HEART_GEO} material={HEART_MAT_PINK} />
+      <mesh ref={h1} geometry={HEART_GEO} material={HEART_MAT_ROSE} />
+      <mesh ref={h2} geometry={HEART_GEO} material={HEART_MAT_LAV} />
+    </group>
+  )
+}
 
 interface AvatarMeshProps {
   avatar: AvatarConfig
@@ -15,6 +56,8 @@ interface AvatarMeshProps {
   isFishing?: boolean
   heldItemId?: string | null
   isShowingOff?: boolean
+  showHearts?: boolean
+  heartAnchor?: [number, number, number]
 }
 
 function HeldGiftMesh({ itemId }: { itemId: string }) {
@@ -142,6 +185,8 @@ export default function AvatarMesh({
   isFishing = false,
   heldItemId = null,
   isShowingOff = false,
+  showHearts = false,
+  heartAnchor,
 }: AvatarMeshProps) {
   const isHoldingFish = !isHoldingRod && isFishItemId(heldItemId)
   const isHoldingGift = !isHoldingRod && Boolean(heldItemId) && !isHoldingFish
@@ -387,6 +432,9 @@ export default function AvatarMesh({
       {isHoldingFish && heldItemId && (
         <HeldFishModel fishId={heldItemId} isShowingOff={isShowingOff} />
       )}
+
+      {/* Pastel floating hearts for love emote or hand-holding */}
+      {showHearts && <PastelFloatingHearts anchor={heartAnchor} />}
 
       {/* Head */}
       <mesh position={[0, 1.66, 0]} castShadow receiveShadow>

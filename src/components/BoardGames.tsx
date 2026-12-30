@@ -7,6 +7,7 @@ import {
   requireWithinInteractRange,
   sendBoardGamePacket,
   setVirtualMoveInput,
+  stopHandHolding,
   subscribeBoardGame,
   useLocalOccupied,
   type BoardGamePacket,
@@ -35,7 +36,12 @@ const openListeners = new Set<(id: string | null) => void>()
 
 function setOpenTable(id: string | null) {
   openTableId = id
-  if (id) setVirtualMoveInput(0, 0)
+  if (id) {
+    setVirtualMoveInput(0, 0)
+    if (localPlayerState.holdingWithId) {
+      stopHandHolding(true)
+    }
+  }
   openListeners.forEach((fn) => fn(id))
 }
 

@@ -2,8 +2,18 @@ import { useEffect, useState } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
 import { ConnectionState, RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
 import { appSettings, subscribeAppSettings } from './useAppSettings'
+import { economyState, subscribeEconomy } from './useGameEconomy'
 
-export type PlayerEmote = 'idle' | 'wave' | 'dance' | 'sit'
+export type PlayerEmote =
+  | 'idle'
+  | 'wave'
+  | 'dance'
+  | 'dance2'
+  | 'sit'
+  | 'sleep'
+  | 'cheer'
+  | 'love'
+export type HoldingRole = 'leader' | 'follower'
 export type HairStyle =
   | 'short'
   | 'bob'
@@ -53,6 +63,51 @@ export const DEFAULT_AVATAR: AvatarConfig = {
 }
 
 export const AVATAR_STORAGE_KEY = 'kukps_avatar_config'
+export const BIO_STORAGE_KEY = 'kukps_bio'
+export const ONLINE_SECONDS_STORAGE_KEY = 'kukps_online_seconds'
+export const MAX_BIO_LENGTH = 100
+export const HAND_HOLD_INTERACT_RANGE = 7.5
+export const HAND_HOLD_REQUEST_TTL_MS = 12000
+
+export function sanitizeBio(raw: string): string {
+  return raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, MAX_BIO_LENGTH)
+}
+
+export function loadLocalBio(): string {
+  try {
+    const raw = window.localStorage.getItem(BIO_STORAGE_KEY)
+    return raw ? sanitizeBio(raw) : ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveLocalBio(bio: string): void {
+  try {
+    window.localStorage.setItem(BIO_STORAGE_KEY, sanitizeBio(bio))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadOnlineSeconds(): number {
+  try {
+    const raw = window.localStorage.getItem(ONLINE_SECONDS_STORAGE_KEY)
+    if (!raw) return 0
+    const n = Number(raw)
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0
+  } catch {
+    return 0
+  }
+}
+
+export function saveOnlineSeconds(seconds: number): void {
+  try {
+    window.localStorage.setItem(ONLINE_SECONDS_STORAGE_KEY, String(Math.max(0, Math.floor(seconds))))
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const VALID_HAIR_STYLES = new Set<HairStyle>([
   'short',
@@ -166,6 +221,11 @@ export interface LocalPlayerTransform {
   isFishing?: boolean
   heldItemId?: string | null
   showOffAt?: number | null
+  money?: number
+  onlineSeconds?: number
+  bio?: string
+  holdingWithId?: string | null
+  holdingRole?: HoldingRole | null
 }
 
 export interface RemotePlayerState extends LocalPlayerTransform {
@@ -204,6 +264,47 @@ interface PositionPacket {
   isFishing?: boolean
   heldItemId?: string | null
   showOffAt?: number | null
+  money?: number
+  onlineSeconds?: number
+  bio?: string
+  holdingWithId?: string | null
+  holdingRole?: HoldingRole | null
+}
+
+export interface HandHoldRequestPacket {
+  type: 'hand_hold_request'
+  reqId: string
+  fromId: string
+  fromName: string
+  toId: string
+  ts: number
+}
+
+export interface HandHoldAcceptPacket {
+  type: 'hand_hold_accept'
+  reqId: string
+  leaderId: string
+  followerId: string
+}
+
+export interface HandHoldRejectPacket {
+  type: 'hand_hold_reject'
+  reqId: string
+  fromId: string
+  toId: string
+}
+
+export interface HandHoldStopPacket {
+  type: 'hand_hold_stop'
+  fromId: string
+  peerId: string
+}
+
+export interface IncomingHandHoldRequest {
+  reqId: string
+  fromId: string
+  fromName: string
+  ts: number
 }
 
 interface ChatPacket {
@@ -249,10 +350,14 @@ export interface GiftGivePacket {
 const SYNC_INTERVAL_MS = 80
 const HEARTBEAT_MS = 1500
 const AVATAR_HEARTBEAT_MS = 3000
+const PROFILE_SYNC_DEBOUNCE_MS = 1500
+const ONLINE_SYNC_INTERVAL_MS = 35000
+const ONLINE_SAVE_INTERVAL_MS = 25000
 const PROXIMITY_MIN_DIST = 3
 const PROXIMITY_MAX_DIST = 18
 
 let localAvatarVersion = 1
+let localProfileVersion = 1
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -277,6 +382,11 @@ export const localPlayerState: LocalPlayerTransform = {
   isFishing: false,
   heldItemId: null,
   showOffAt: null,
+  money: economyState.money,
+  onlineSeconds: loadOnlineSeconds(),
+  bio: loadLocalBio(),
+  holdingWithId: null,
+  holdingRole: null,
 }
 
 export const SHOW_OFF_DURATION_MS = 2500
@@ -387,6 +497,9 @@ export function setActiveRide(ride: ActiveRide | null) {
 }
 
 export function setLocalSeatId(seatId: string | null) {
+  if (seatId && localPlayerState.holdingWithId) {
+    stopHandHolding(true)
+  }
   if (localPlayerState.currentSeatId === seatId && localPlayerState.occupiedSlotId === seatId) return
   localPlayerState.currentSeatId = seatId
   localPlayerState.occupiedSlotId = seatId
@@ -396,6 +509,9 @@ export function setLocalSeatId(seatId: string | null) {
 }
 
 export function setLocalRidingId(ridingId: string | null) {
+  if (ridingId && localPlayerState.holdingWithId) {
+    stopHandHolding(true)
+  }
   if (localPlayerState.ridingId === ridingId && localPlayerState.occupiedSlotId === ridingId) return
   localPlayerState.ridingId = ridingId
   localPlayerState.occupiedSlotId = ridingId
@@ -490,6 +606,49 @@ const remoteChatListeners = new Map<string, Set<Listener>>()
 const chatHistoryListeners = new Set<Listener>()
 const boardGameListeners = new Set<BoardGameListener>()
 const giftGiveListeners = new Set<GiftGiveListener>()
+const handHoldListeners = new Set<Listener>()
+const profileSelectListeners = new Set<(id: string | null) => void>()
+
+let selectedProfileId: string | null = null
+let incomingHandHoldReq: IncomingHandHoldRequest | null = null
+let incomingHandHoldTimer: number | null = null
+let pendingOutgoingReq: { reqId: string; toId: string; ts: number } | null = null
+const seenHandHoldReqIds = new Set<string>()
+
+function notifyHandHoldListeners() {
+  handHoldListeners.forEach((fn) => fn())
+}
+
+export function subscribeHandHold(listener: Listener): () => void {
+  handHoldListeners.add(listener)
+  return () => {
+    handHoldListeners.delete(listener)
+  }
+}
+
+export function getIncomingHandHoldRequest(): IncomingHandHoldRequest | null {
+  if (incomingHandHoldReq && Date.now() - incomingHandHoldReq.ts > HAND_HOLD_REQUEST_TTL_MS) {
+    incomingHandHoldReq = null
+  }
+  return incomingHandHoldReq
+}
+
+export function getSelectedProfileId(): string | null {
+  return selectedProfileId
+}
+
+export function setSelectedProfileId(id: string | null) {
+  if (selectedProfileId === id) return
+  selectedProfileId = id
+  profileSelectListeners.forEach((fn) => fn(id))
+}
+
+export function subscribeSelectedProfile(listener: (id: string | null) => void): () => void {
+  profileSelectListeners.add(listener)
+  return () => {
+    profileSelectListeners.delete(listener)
+  }
+}
 
 const CHAT_HISTORY_LIMIT = 100
 let chatHistory: ChatLogMessage[] = []
@@ -520,8 +679,140 @@ export function subscribeChatHistory(listener: Listener): () => void {
 let sendChatFn: ((text: string, msgId: string, timestamp: number) => void) | null = null
 let sendBoardGameFn: ((packet: BoardGamePacket) => void) | null = null
 let sendGiftGiveFn: ((packet: GiftGivePacket) => Promise<boolean>) | null = null
+let sendHandHoldFn:
+  | ((
+      packet:
+        | HandHoldRequestPacket
+        | HandHoldAcceptPacket
+        | HandHoldRejectPacket
+        | HandHoldStopPacket,
+    ) => void)
+  | null = null
 let flushPosNowFn: (() => void) | null = null
 let getLiveIdentityFn: (() => string) | null = null
+
+function clearIncomingHandHoldReq() {
+  if (incomingHandHoldTimer !== null) {
+    window.clearTimeout(incomingHandHoldTimer)
+    incomingHandHoldTimer = null
+  }
+  if (incomingHandHoldReq) {
+    incomingHandHoldReq = null
+    notifyHandHoldListeners()
+  }
+}
+
+export function stopHandHolding(broadcast = true) {
+  const peerId = localPlayerState.holdingWithId ?? null
+  if (!peerId && !localPlayerState.holdingRole) return
+  localPlayerState.holdingWithId = null
+  localPlayerState.holdingRole = null
+  pendingOutgoingReq = null
+  if (broadcast && peerId) {
+    const fromId = getLocalIdentity()
+    if (fromId) {
+      sendHandHoldFn?.({
+        type: 'hand_hold_stop',
+        fromId,
+        peerId,
+      })
+    }
+  }
+  notifyLocalUiListeners()
+  notifyHandHoldListeners()
+  flushLocalStateNow()
+}
+
+export function sendHandHoldRequest(toId: string): boolean {
+  const fromId = getLocalIdentity()
+  if (!fromId || !toId || fromId === toId) return false
+  if (isLocalOccupied() || localPlayerState.holdingWithId) return false
+  const target = remotePlayersMap.get(toId)
+  if (!target) return false
+  if (target.holdingWithId || target.occupiedSlotId || target.currentSeatId || target.ridingId) {
+    return false
+  }
+  if (!isWithinInteractRange(target.x, target.z, HAND_HOLD_INTERACT_RANGE)) return false
+  const now = Date.now()
+  if (pendingOutgoingReq && pendingOutgoingReq.toId === toId && now - pendingOutgoingReq.ts < 4000) {
+    return false
+  }
+  const reqId = `hh-${fromId}-${now}-${Math.random().toString(36).slice(2, 6)}`
+  pendingOutgoingReq = { reqId, toId, ts: now }
+  sendHandHoldFn?.({
+    type: 'hand_hold_request',
+    reqId,
+    fromId,
+    fromName: localPlayerState.name || 'ผู้เล่น',
+    toId,
+    ts: now,
+  })
+  return true
+}
+
+export function acceptHandHoldRequest() {
+  const req = getIncomingHandHoldRequest()
+  if (!req) {
+    clearIncomingHandHoldReq()
+    return
+  }
+  const myId = getLocalIdentity()
+  clearIncomingHandHoldReq()
+  if (!myId || isLocalOccupied() || localPlayerState.holdingWithId) {
+    if (myId) {
+      sendHandHoldFn?.({
+        type: 'hand_hold_reject',
+        reqId: req.reqId,
+        fromId: myId,
+        toId: req.fromId,
+      })
+    }
+    return
+  }
+  const peer = remotePlayersMap.get(req.fromId)
+  if (!peer || peer.holdingWithId || peer.occupiedSlotId || peer.currentSeatId || peer.ridingId) {
+    return
+  }
+  // Requester becomes leader, accepter becomes follower (walking beside leader)
+  localPlayerState.holdingWithId = req.fromId
+  localPlayerState.holdingRole = 'follower'
+  sendHandHoldFn?.({
+    type: 'hand_hold_accept',
+    reqId: req.reqId,
+    leaderId: req.fromId,
+    followerId: myId,
+  })
+  notifyLocalUiListeners()
+  notifyHandHoldListeners()
+  flushLocalStateNow()
+}
+
+export function rejectHandHoldRequest() {
+  const req = getIncomingHandHoldRequest()
+  const myId = getLocalIdentity()
+  clearIncomingHandHoldReq()
+  if (req && myId) {
+    sendHandHoldFn?.({
+      type: 'hand_hold_reject',
+      reqId: req.reqId,
+      fromId: myId,
+      toId: req.fromId,
+    })
+  }
+}
+
+export function setLocalBio(rawBio: string) {
+  const cleaned = sanitizeBio(rawBio)
+  if ((localPlayerState.bio ?? '') === cleaned) return
+  localPlayerState.bio = cleaned
+  localProfileVersion += 1
+  saveLocalBio(cleaned)
+  notifyLocalUiListeners()
+}
+
+export function getLocalOnlineSeconds(): number {
+  return localPlayerState.onlineSeconds ?? 0
+}
 
 export function getLocalIdentity(): string {
   return getLiveIdentityFn?.() || localPlayerIdentity
@@ -712,7 +1003,16 @@ function calcFinalVoiceGain(proximityFactor: number): number {
 }
 
 function isValidEmote(value: unknown): value is PlayerEmote {
-  return value === 'idle' || value === 'wave' || value === 'dance' || value === 'sit'
+  return (
+    value === 'idle' ||
+    value === 'wave' ||
+    value === 'dance' ||
+    value === 'dance2' ||
+    value === 'sit' ||
+    value === 'sleep' ||
+    value === 'cheer' ||
+    value === 'love'
+  )
 }
 
 /**
@@ -745,6 +1045,11 @@ export function usePlayerSync() {
     let lastSentEmote: PlayerEmote = 'idle'
     let lastSentAvatarVersion = -1
     let lastSentAvatarAt = 0
+    let lastSentProfileVersion = -1
+    let lastSentProfileAt = 0
+    let lastSentOnlineAt = 0
+    let lastSentHoldingWithId: string | null = null
+    let lastSentHoldingRole: HoldingRole | null = null
     let lastSentSlotId: string | null = null
     let lastSentOccupiedAt: number | null = null
     let lastSentHoldingRod = false
@@ -752,6 +1057,31 @@ export function usePlayerSync() {
     let lastSentHeldItemId: string | null = null
     let lastSentShowOffAt: number | null = null
     let lastSentAt = 0
+
+    // Keep local money mirrored into localPlayerState without spamming packets
+    localPlayerState.money = economyState.money
+    const unsubEconomy = subscribeEconomy(() => {
+      if (localPlayerState.money !== economyState.money) {
+        localPlayerState.money = economyState.money
+        localProfileVersion += 1
+      }
+    })
+
+    // Accumulate online seconds in memory; persist to localStorage every ~25s
+    let lastSavedOnlineAt = Date.now()
+    const onlineTickId = window.setInterval(() => {
+      localPlayerState.onlineSeconds = (localPlayerState.onlineSeconds ?? 0) + 1
+      const now = Date.now()
+      if (now - lastSavedOnlineAt >= ONLINE_SAVE_INTERVAL_MS) {
+        lastSavedOnlineAt = now
+        saveOnlineSeconds(localPlayerState.onlineSeconds)
+      }
+    }, 1000)
+
+    const onPageHideSave = () => {
+      saveOnlineSeconds(localPlayerState.onlineSeconds ?? 0)
+    }
+    window.addEventListener('pagehide', onPageHideSave)
 
     sendChatFn = (text: string, msgId: string, timestamp: number) => {
       const packet: ChatPacket = {
@@ -782,6 +1112,12 @@ export function usePlayerSync() {
       }
     }
 
+    sendHandHoldFn = (packet) => {
+      if (room.state !== ConnectionState.Connected) return
+      const bytes = encoder.encode(JSON.stringify(packet))
+      room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
+    }
+
     const publishPosNow = (force = false) => {
       syncIdentity()
       if (room.state !== ConnectionState.Connected) return
@@ -791,6 +1127,14 @@ export function usePlayerSync() {
       const dz = localPlayerState.z - lastSentZ
       const dr = localPlayerState.rotationY - lastSentR
       const avatarChanged = localAvatarVersion !== lastSentAvatarVersion
+      const profileDirty = localProfileVersion !== lastSentProfileVersion
+      const profileDue =
+        force || (profileDirty && now - lastSentProfileAt >= PROFILE_SYNC_DEBOUNCE_MS)
+      const onlineDue = force || now - lastSentOnlineAt >= ONLINE_SYNC_INTERVAL_MS
+      const holdingWithId = localPlayerState.holdingWithId ?? null
+      const holdingRole = localPlayerState.holdingRole ?? null
+      const holdingChanged =
+        holdingWithId !== lastSentHoldingWithId || holdingRole !== lastSentHoldingRole
       const seatId = localPlayerState.currentSeatId ?? null
       const ridingId = localPlayerState.ridingId ?? null
       const occupiedSlotId = localPlayerState.occupiedSlotId ?? seatId ?? ridingId ?? null
@@ -802,6 +1146,9 @@ export function usePlayerSync() {
       const changed =
         force ||
         avatarChanged ||
+        profileDue ||
+        onlineDue ||
+        holdingChanged ||
         Math.abs(dx) > 0.015 ||
         Math.abs(dy) > 0.015 ||
         Math.abs(dz) > 0.015 ||
@@ -819,6 +1166,8 @@ export function usePlayerSync() {
       if (changed || now - lastSentAt > HEARTBEAT_MS) {
         const includeAvatar =
           force || avatarChanged || now - lastSentAvatarAt >= AVATAR_HEARTBEAT_MS
+        const includeProfile = force || profileDue
+        const includeOnline = force || onlineDue
         const packet: PositionPacket = {
           type: 'pos',
           x: Math.round(localPlayerState.x * 100) / 100,
@@ -829,6 +1178,17 @@ export function usePlayerSync() {
           n: localPlayerState.name,
           e: localPlayerState.emote,
           ...(includeAvatar ? { a: localPlayerState.avatar } : {}),
+          ...(includeProfile
+            ? {
+                money: localPlayerState.money ?? economyState.money,
+                bio: localPlayerState.bio ?? '',
+              }
+            : {}),
+          ...(includeOnline
+            ? { onlineSeconds: Math.floor(localPlayerState.onlineSeconds ?? 0) }
+            : {}),
+          holdingWithId,
+          holdingRole,
           currentSeatId: seatId,
           ridingId,
           occupiedSlotId,
@@ -840,7 +1200,7 @@ export function usePlayerSync() {
         }
         const bytes = encoder.encode(JSON.stringify(packet))
         room.localParticipant
-          .publishData(bytes, { reliable: force || avatarChanged })
+          .publishData(bytes, { reliable: force || avatarChanged || holdingChanged })
           .catch(() => {})
 
         lastSentX = localPlayerState.x
@@ -854,6 +1214,15 @@ export function usePlayerSync() {
           lastSentAvatarVersion = localAvatarVersion
           lastSentAvatarAt = now
         }
+        if (includeProfile) {
+          lastSentProfileVersion = localProfileVersion
+          lastSentProfileAt = now
+        }
+        if (includeOnline) {
+          lastSentOnlineAt = now
+        }
+        lastSentHoldingWithId = holdingWithId
+        lastSentHoldingRole = holdingRole
         lastSentSlotId = occupiedSlotId
         lastSentOccupiedAt = occupiedAt
         lastSentHoldingRod = isHoldingRod
@@ -875,7 +1244,95 @@ export function usePlayerSync() {
         const raw = JSON.parse(decoder.decode(payload)) as Partial<Omit<PositionPacket, 'type'>> &
           Partial<Omit<ChatPacket, 'type'>> &
           Partial<Omit<BoardGamePacket, 'type'>> &
-          Partial<Omit<GiftGivePacket, 'type'>> & { type?: string }
+          Partial<Omit<GiftGivePacket, 'type'>> &
+          Partial<Omit<HandHoldRequestPacket, 'type'>> &
+          Partial<Omit<HandHoldAcceptPacket, 'type'>> &
+          Partial<Omit<HandHoldRejectPacket, 'type'>> &
+          Partial<Omit<HandHoldStopPacket, 'type'>> & { type?: string }
+
+        const myIdNow = room.localParticipant.identity
+
+        if (
+          raw.type === 'hand_hold_request' &&
+          typeof raw.reqId === 'string' &&
+          typeof raw.toId === 'string'
+        ) {
+          if (raw.toId !== myIdNow) return
+          const reqTs = typeof raw.ts === 'number' ? raw.ts : Date.now()
+          if (Date.now() - reqTs > HAND_HOLD_REQUEST_TTL_MS) return
+          if (seenHandHoldReqIds.has(raw.reqId)) return
+          seenHandHoldReqIds.add(raw.reqId)
+          if (seenHandHoldReqIds.size > 200) {
+            const first = seenHandHoldReqIds.values().next().value
+            if (first) seenHandHoldReqIds.delete(first)
+          }
+          const fromId = typeof raw.fromId === 'string' ? raw.fromId : identity
+          // Silently ignore if either side is already occupied or holding hands
+          if (isLocalOccupied() || localPlayerState.holdingWithId) {
+            sendHandHoldFn?.({
+              type: 'hand_hold_reject',
+              reqId: raw.reqId,
+              fromId: myIdNow,
+              toId: fromId,
+            })
+            return
+          }
+          const fromName =
+            (typeof raw.fromName === 'string' && raw.fromName.trim()) ||
+            remotePlayersMap.get(fromId)?.name ||
+            fromId
+          incomingHandHoldReq = { reqId: raw.reqId, fromId, fromName, ts: Date.now() }
+          if (incomingHandHoldTimer !== null) window.clearTimeout(incomingHandHoldTimer)
+          incomingHandHoldTimer = window.setTimeout(() => {
+            incomingHandHoldTimer = null
+            incomingHandHoldReq = null
+            notifyHandHoldListeners()
+          }, HAND_HOLD_REQUEST_TTL_MS)
+          notifyHandHoldListeners()
+          return
+        }
+
+        if (
+          raw.type === 'hand_hold_accept' &&
+          typeof raw.leaderId === 'string' &&
+          typeof raw.followerId === 'string'
+        ) {
+          if (raw.leaderId === myIdNow) {
+            if (isLocalOccupied() || localPlayerState.holdingWithId) {
+              sendHandHoldFn?.({
+                type: 'hand_hold_stop',
+                fromId: myIdNow,
+                peerId: raw.followerId,
+              })
+              return
+            }
+            localPlayerState.holdingWithId = raw.followerId
+            localPlayerState.holdingRole = 'leader'
+            pendingOutgoingReq = null
+            notifyLocalUiListeners()
+            notifyHandHoldListeners()
+            flushLocalStateNow()
+          }
+          return
+        }
+
+        if (raw.type === 'hand_hold_reject' && typeof raw.toId === 'string') {
+          if (raw.toId === myIdNow && pendingOutgoingReq?.reqId === raw.reqId) {
+            pendingOutgoingReq = null
+            notifyHandHoldListeners()
+          }
+          return
+        }
+
+        if (raw.type === 'hand_hold_stop') {
+          const fromId = typeof raw.fromId === 'string' ? raw.fromId : identity
+          if (localPlayerState.holdingWithId === fromId || raw.peerId === myIdNow) {
+            if (localPlayerState.holdingWithId === fromId) {
+              stopHandHolding(false)
+            }
+          }
+          return
+        }
 
         if (
           raw.type === 'gift_give' &&
@@ -996,6 +1453,28 @@ export function usePlayerSync() {
         const isFishing = typeof raw.isFishing === 'boolean' ? raw.isFishing : false
         const heldItemId = typeof raw.heldItemId === 'string' ? raw.heldItemId : null
         const showOffAt = typeof raw.showOffAt === 'number' ? raw.showOffAt : null
+        const money =
+          typeof raw.money === 'number' && Number.isFinite(raw.money)
+            ? Math.max(0, Math.floor(raw.money))
+            : existing?.money
+        const onlineSeconds =
+          typeof raw.onlineSeconds === 'number' && Number.isFinite(raw.onlineSeconds)
+            ? Math.max(0, Math.floor(raw.onlineSeconds))
+            : existing?.onlineSeconds
+        const bio =
+          typeof raw.bio === 'string' ? sanitizeBio(raw.bio) : existing?.bio
+        const holdingWithId =
+          raw.holdingWithId === null
+            ? null
+            : typeof raw.holdingWithId === 'string'
+              ? raw.holdingWithId
+              : existing?.holdingWithId ?? null
+        const holdingRole: HoldingRole | null =
+          raw.holdingRole === 'leader' || raw.holdingRole === 'follower'
+            ? raw.holdingRole
+            : raw.holdingRole === null
+              ? null
+              : existing?.holdingRole ?? null
         const avatarChanged = Boolean(existing && raw.a) && !isSameAvatar(existing!.avatar, avatar)
 
         remotePlayersMap.set(identity, {
@@ -1018,8 +1497,24 @@ export function usePlayerSync() {
           isFishing,
           heldItemId,
           showOffAt,
+          money,
+          onlineSeconds,
+          bio,
+          holdingWithId,
+          holdingRole,
           lastSeen: Date.now(),
         })
+
+        // Auto-release hand-holding if our partner sat/rode or stopped holding with us
+        if (localPlayerState.holdingWithId === identity) {
+          const peerOccupied = Boolean(occupiedSlotId || currentSeatId || ridingId)
+          const peerStopped =
+            raw.holdingWithId === null ||
+            (typeof raw.holdingWithId === 'string' && raw.holdingWithId !== room.localParticipant.identity)
+          if (peerOccupied || peerStopped) {
+            stopHandHolding(false)
+          }
+        }
 
         // Race-condition tie-breaker: if another player claims the exact same slot we hold
         // and they entered earlier (or same timestamp with lexicographically smaller identity), eject us
@@ -1074,6 +1569,12 @@ export function usePlayerSync() {
     }
 
     const handleParticipantDisconnected = (participant: { identity: string }) => {
+      if (localPlayerState.holdingWithId === participant.identity) {
+        stopHandHolding(false)
+      }
+      if (selectedProfileId === participant.identity) {
+        setSelectedProfileId(null)
+      }
       if (remotePlayersMap.delete(participant.identity)) {
         notifyRosterListeners()
       }
@@ -1111,10 +1612,20 @@ export function usePlayerSync() {
       sendChatFn = null
       sendBoardGameFn = null
       sendGiftGiveFn = null
+      sendHandHoldFn = null
       flushPosNowFn = null
       getLiveIdentityFn = null
       unsubSettings()
+      unsubEconomy()
       window.clearInterval(timerId)
+      window.clearInterval(onlineTickId)
+      window.removeEventListener('pagehide', onPageHideSave)
+      saveOnlineSeconds(localPlayerState.onlineSeconds ?? 0)
+      clearIncomingHandHoldReq()
+      if (localPlayerState.holdingWithId) {
+        localPlayerState.holdingWithId = null
+        localPlayerState.holdingRole = null
+      }
       room.off(RoomEvent.Connected, handleConnected)
       room.off(RoomEvent.ParticipantConnected, handleParticipantConnected)
       room.off(RoomEvent.DataReceived, handleDataReceived)
