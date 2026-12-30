@@ -6,24 +6,32 @@ const KNOB_SIZE = 48
 const MAX_RADIUS = (BASE_SIZE - KNOB_SIZE) / 2
 const DEADZONE = 0.08
 
+interface JoystickState {
+  active: boolean
+  originX: number
+  originY: number
+  knobX: number
+  knobY: number
+}
+
+const INITIAL_STATE: JoystickState = {
+  active: false,
+  originX: 0,
+  originY: 0,
+  knobX: 0,
+  knobY: 0,
+}
+
 export default function MobileControls() {
-  const baseRef = useRef<HTMLDivElement>(null)
+  const zoneRef = useRef<HTMLDivElement>(null)
   const pointerIdRef = useRef<number | null>(null)
-  const [knob, setKnob] = useState<{ x: number; y: number; active: boolean }>({
-    x: 0,
-    y: 0,
-    active: false,
-  })
+  const originRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
+  const [joy, setJoy] = useState<JoystickState>(INITIAL_STATE)
 
   const updateFromClient = useCallback((clientX: number, clientY: number) => {
-    const base = baseRef.current
-    if (!base) return
-    const rect = base.getBoundingClientRect()
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
-
-    let dx = clientX - cx
-    let dy = clientY - cy
+    const { x: ox, y: oy } = originRef.current
+    let dx = clientX - ox
+    let dy = clientY - oy
     const dist = Math.hypot(dx, dy)
     if (dist > MAX_RADIUS) {
       dx = (dx / dist) * MAX_RADIUS
@@ -38,13 +46,20 @@ export default function MobileControls() {
     } else {
       setVirtualMoveInput(nx, ny)
     }
-    setKnob({ x: dx, y: dy, active: true })
+
+    setJoy({
+      active: true,
+      originX: ox,
+      originY: oy,
+      knobX: dx,
+      knobY: dy,
+    })
   }, [])
 
   const reset = useCallback(() => {
     pointerIdRef.current = null
     setVirtualMoveInput(0, 0)
-    setKnob({ x: 0, y: 0, active: false })
+    setJoy(INITIAL_STATE)
   }, [])
 
   useEffect(() => {
@@ -62,11 +77,20 @@ export default function MobileControls() {
   }, [reset])
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== null) return
     e.preventDefault()
     e.stopPropagation()
     pointerIdRef.current = e.pointerId
     e.currentTarget.setPointerCapture?.(e.pointerId)
-    updateFromClient(e.clientX, e.clientY)
+    originRef.current = { x: e.clientX, y: e.clientY }
+    setVirtualMoveInput(0, 0)
+    setJoy({
+      active: true,
+      originX: e.clientX,
+      originY: e.clientY,
+      knobX: 0,
+      knobY: 0,
+    })
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -82,24 +106,41 @@ export default function MobileControls() {
     reset()
   }
 
+  const basePositionStyle: React.CSSProperties = joy.active
+    ? {
+        position: 'fixed',
+        left: joy.originX - BASE_SIZE / 2,
+        top: joy.originY - BASE_SIZE / 2,
+        opacity: 1,
+      }
+    : {
+        position: 'absolute',
+        left: 22,
+        bottom: 22,
+        opacity: 0.72,
+      }
+
   return (
-    <div className="mobile-dpad" aria-label="จอยสติ๊กควบคุมการเดิน">
+    <div
+      ref={zoneRef}
+      className="mobile-dpad"
+      aria-label="จอยสติ๊กควบคุมการเดิน"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <div
-        ref={baseRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onContextMenu={(e) => e.preventDefault()}
         style={{
-          position: 'relative',
+          ...basePositionStyle,
           width: BASE_SIZE,
           height: BASE_SIZE,
           borderRadius: '50%',
           background: 'rgba(255, 255, 255, 0.28)',
           backdropFilter: 'blur(6px)',
           WebkitBackdropFilter: 'blur(6px)',
-          border: knob.active
+          border: joy.active
             ? '2px solid rgba(5, 150, 105, 0.65)'
             : '2px solid rgba(255, 255, 255, 0.72)',
           boxShadow: '0 6px 20px rgba(0, 0, 0, 0.12)',
@@ -109,6 +150,8 @@ export default function MobileControls() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          pointerEvents: 'none',
+          transition: joy.active ? 'none' : 'opacity 140ms ease-out',
         }}
       >
         <div
@@ -116,15 +159,15 @@ export default function MobileControls() {
             width: KNOB_SIZE,
             height: KNOB_SIZE,
             borderRadius: '50%',
-            background: knob.active
+            background: joy.active
               ? 'rgba(236, 253, 245, 0.92)'
               : 'rgba(255, 255, 255, 0.78)',
-            border: knob.active
+            border: joy.active
               ? '2px solid #059669'
               : '1.5px solid rgba(255, 255, 255, 0.95)',
             boxShadow: '0 4px 12px rgba(0, 0, 0, 0.18)',
-            transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,
-            transition: knob.active ? 'none' : 'transform 120ms ease-out',
+            transform: `translate3d(${joy.knobX}px, ${joy.knobY}px, 0)`,
+            transition: joy.active ? 'none' : 'transform 120ms ease-out',
             pointerEvents: 'none',
           }}
         />

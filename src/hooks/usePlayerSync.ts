@@ -3,19 +3,34 @@ import { useMaybeRoomContext } from '@livekit/components-react'
 import { RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
 
 export type PlayerEmote = 'idle' | 'wave' | 'dance' | 'sit'
-export type HairStyle = 'short' | 'bob' | 'spiky' | 'bun' | 'bald'
-export type HatStyle = 'none' | 'cap' | 'beanie' | 'bucket' | 'crown'
+export type HairStyle =
+  | 'short'
+  | 'bob'
+  | 'long'
+  | 'ponytail'
+  | 'twintails'
+  | 'bun'
+  | 'spiky'
+  | 'bald'
+export type HatStyle = 'none' | 'cap' | 'beanie' | 'bucket' | 'bow' | 'crown'
 export type GlassesStyle = 'none' | 'round' | 'sunglasses' | 'square'
+export type ShirtStyle = 'uniform' | 'tshirt' | 'hoodie'
+export type BottomStyle = 'pants' | 'shorts' | 'skirt'
 
 export interface AvatarConfig {
   skin: string
   hairColor: string
   hairStyle: HairStyle
   shirt: string
+  shirtStyle: ShirtStyle
+  showTie: boolean
+  tieColor: string
   pants: string
+  bottomStyle: BottomStyle
   shoes: string
   bag: string
   hat: HatStyle
+  hatColor: string
   glasses: GlassesStyle
 }
 
@@ -24,11 +39,36 @@ export const DEFAULT_AVATAR: AvatarConfig = {
   hairColor: '#47362e',
   hairStyle: 'short',
   shirt: '#fdfaf4',
+  shirtStyle: 'uniform',
+  showTie: true,
+  tieColor: '#4c8c64',
   pants: '#4e5e6e',
+  bottomStyle: 'pants',
   shoes: '#3f3a36',
   bag: '#f09bb6',
   hat: 'none',
+  hatColor: '#059669',
   glasses: 'none',
+}
+
+export function normalizeAvatar(raw?: Partial<AvatarConfig> | null): AvatarConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_AVATAR }
+  return {
+    skin: typeof raw.skin === 'string' ? raw.skin : DEFAULT_AVATAR.skin,
+    hairColor: typeof raw.hairColor === 'string' ? raw.hairColor : DEFAULT_AVATAR.hairColor,
+    hairStyle: raw.hairStyle ?? DEFAULT_AVATAR.hairStyle,
+    shirt: typeof raw.shirt === 'string' ? raw.shirt : DEFAULT_AVATAR.shirt,
+    shirtStyle: raw.shirtStyle ?? DEFAULT_AVATAR.shirtStyle,
+    showTie: typeof raw.showTie === 'boolean' ? raw.showTie : DEFAULT_AVATAR.showTie,
+    tieColor: typeof raw.tieColor === 'string' ? raw.tieColor : DEFAULT_AVATAR.tieColor,
+    pants: typeof raw.pants === 'string' ? raw.pants : DEFAULT_AVATAR.pants,
+    bottomStyle: raw.bottomStyle ?? DEFAULT_AVATAR.bottomStyle,
+    shoes: typeof raw.shoes === 'string' ? raw.shoes : DEFAULT_AVATAR.shoes,
+    bag: typeof raw.bag === 'string' ? raw.bag : DEFAULT_AVATAR.bag,
+    hat: raw.hat ?? DEFAULT_AVATAR.hat,
+    hatColor: typeof raw.hatColor === 'string' ? raw.hatColor : DEFAULT_AVATAR.hatColor,
+    glasses: raw.glasses ?? DEFAULT_AVATAR.glasses,
+  }
 }
 
 export interface LocalPlayerTransform {
@@ -130,6 +170,12 @@ export const virtualMoveInput = { x: 0, z: 0 }
 export function setVirtualMoveInput(x: number, z: number) {
   virtualMoveInput.x = x
   virtualMoveInput.z = z
+}
+
+// Wardrobe UI open flag read inside useFrame to frame character cleanly above mobile bottom sheet
+export let wardrobeOpen = false
+export function setWardrobeOpen(open: boolean) {
+  wardrobeOpen = open
 }
 
 export const remotePlayersMap = new Map<string, RemotePlayerState>()
@@ -362,7 +408,7 @@ export function usePlayerSync() {
         const name = typeof raw.n === 'string' && raw.n.trim() ? raw.n.trim() : existing?.name || identity
         const emote: PlayerEmote = isValidEmote(raw.e) ? raw.e : 'idle'
         const avatar: AvatarConfig = raw.a
-          ? { ...DEFAULT_AVATAR, ...raw.a }
+          ? normalizeAvatar(raw.a)
           : existing?.avatar ?? { ...DEFAULT_AVATAR }
         const avatarChanged =
           Boolean(existing) && JSON.stringify(existing?.avatar) !== JSON.stringify(avatar)

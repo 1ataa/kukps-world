@@ -1,8 +1,12 @@
 .app-shell {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
+  touch-action: none;
 }
 
 .hud-badge {
@@ -101,27 +105,68 @@
   gap: 8px;
 }
 
-.wardrobe-hud {
+.top-right-hud {
   position: fixed;
   top: 16px;
   right: 16px;
   z-index: 200;
   display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.wardrobe-hud {
+  position: relative;
+  display: flex;
   flex-direction: column;
   align-items: flex-end;
 }
 
+.wardrobe-panel {
+  margin-top: 8px;
+  width: min(296px, calc(100vw - 24px));
+  max-height: 62dvh;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 252, 248, 0.95);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  touch-action: pan-y;
+}
+
+@media (max-width: 768px), (orientation: portrait) and (max-width: 1024px) {
+  .wardrobe-panel {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    margin-top: 0;
+    width: auto;
+    max-height: 36dvh;
+    z-index: 260;
+    padding: 10px 12px;
+    gap: 8px;
+    border-radius: 18px;
+  }
+}
+
 .mobile-dpad {
   position: fixed;
-  bottom: 16px;
-  left: 16px;
+  bottom: 0;
+  left: 0;
+  width: 45vw;
+  height: 55dvh;
   z-index: 21;
   display: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .dpad-row {
@@ -136,7 +181,7 @@
   }
 
   .mobile-dpad {
-    display: flex;
+    display: block;
   }
 
   .voice-hud {
@@ -145,7 +190,7 @@
     right: 16px;
   }
 
-  .wardrobe-hud {
+  .top-right-hud {
     top: 64px;
     right: 16px;
   }
@@ -183,14 +228,14 @@
     right: 10px;
   }
 
-  .wardrobe-hud {
+  .top-right-hud {
     top: 56px;
     right: 10px;
   }
 
   .mobile-dpad {
-    bottom: 12px;
-    left: 10px;
+    bottom: 0;
+    left: 0;
   }
 
   .bottom-hud {
@@ -239,4 +284,27 @@
   border-radius: 2px;
   pointer-events: none;
   animation: bg-confetti 1.1s ease-out forwards;
+}
+
+@keyframes elephant-float {
+  0% {
+    transform: translateY(10px) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(0) scale(1.06);
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(-20px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-34px) scale(0.95);
+    opacity: 0;
+  }
+}
+
+.elephant-float-emote {
+  animation: elephant-float 1.8s ease-out forwards;
 }

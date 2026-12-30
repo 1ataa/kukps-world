@@ -11,6 +11,9 @@ import AvatarMesh from './components/AvatarMesh'
 import WardrobeModal from './components/WardrobeModal'
 import ParkAttractions from './components/ParkAttractions'
 import { BoardGameModal, BoardGamesScene } from './components/BoardGames'
+import { NoticeBoardModal, NoticeBoardsScene } from './components/NoticeBoards'
+import ParkElephants from './components/ParkElephants'
+import BgmPlayer from './components/BgmPlayer'
 import {
   localPlayerState,
   pendingSeatTarget,
@@ -21,6 +24,7 @@ import {
   updateLocalPlayerState,
   setVirtualMoveInput,
   virtualMoveInput,
+  wardrobeOpen,
   type AvatarConfig,
 } from './hooks/usePlayerSync'
 import './App.css'
@@ -1132,18 +1136,21 @@ function PlayerCharacter() {
     }
 
     // Smooth orbit third-person follow camera around the player
+    const isPortraitWardrobe =
+      wardrobeOpen && (window.innerWidth <= 768 || window.innerHeight > window.innerWidth)
     const yaw = camYawRef.current
-    const pitch = camPitchRef.current
-    const dist = camDistRef.current
+    const pitch = isPortraitWardrobe ? Math.min(camPitchRef.current, 0.28) : camPitchRef.current
+    const dist = isPortraitWardrobe ? Math.min(camDistRef.current, 6.4) : camDistRef.current
+    const lookY = isPortraitWardrobe ? 0.55 : 1.35
     const cosPitch = Math.cos(pitch)
     desiredCamPos.set(
       player.position.x + Math.sin(yaw) * cosPitch * dist,
-      player.position.y + 1.35 + Math.sin(pitch) * dist,
+      player.position.y + lookY + Math.sin(pitch) * dist,
       player.position.z + Math.cos(yaw) * cosPitch * dist,
     )
     camera.position.lerp(desiredCamPos, Math.min(1, dt * 8))
 
-    lookTarget.set(player.position.x, player.position.y + 1.35, player.position.z)
+    lookTarget.set(player.position.x, player.position.y + lookY, player.position.z)
     camera.lookAt(lookTarget)
 
     updateLocalPlayerState(
@@ -1260,6 +1267,8 @@ function SceneContent() {
       <InteractableChairs />
       <ParkAttractions />
       <BoardGamesScene />
+      <NoticeBoardsScene />
+      <ParkElephants />
       <PlayerCharacter />
       <RemotePlayers />
     </>
@@ -1288,14 +1297,23 @@ export default function App() {
         </span>
       </div>
 
-      <Canvas shadows dpr={[1, 1.5]} camera={{ fov: 46, near: 0.1, far: 180 }}>
+      <Canvas
+        shadows
+        dpr={[1, 1.5]}
+        camera={{ fov: 46, near: 0.1, far: 180 }}
+        style={{ width: '100vw', height: '100dvh', display: 'block', touchAction: 'none' }}
+      >
         <SceneContent />
       </Canvas>
 
       <MobileControls />
       <BottomHud />
-      <WardrobeModal />
+      <div className="top-right-hud">
+        <BgmPlayer />
+        <WardrobeModal />
+      </div>
       <BoardGameModal />
+      <NoticeBoardModal />
       <VoiceChat />
     </div>
   )

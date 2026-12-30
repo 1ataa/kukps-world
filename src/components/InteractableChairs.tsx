@@ -80,6 +80,41 @@ export default function InteractableChairs() {
     }
   })
 
+  const toggleSitOnSeat = (seat: SeatSpot) => {
+    if (localPlayerState.emote === 'sit') {
+      setLocalEmote('idle')
+      setPendingSeatTarget(null)
+      return
+    }
+    setPendingSeatTarget({
+      x: seat.x,
+      y: seat.y,
+      z: seat.z,
+      rotationY: seat.rotY,
+    })
+    setLocalEmote('sit')
+  }
+
+  const handleBenchInteract = (benchId: string) => {
+    if (localPlayerState.emote === 'sit') {
+      setLocalEmote('idle')
+      setPendingSeatTarget(null)
+      return
+    }
+    const benchSeats = seats.filter((s) => s.benchId === benchId)
+    if (benchSeats.length === 0) return
+    let best = benchSeats[0]
+    let bestDist = Infinity
+    for (const s of benchSeats) {
+      const d = Math.hypot(localPlayerState.x - s.x, localPlayerState.z - s.z)
+      if (d < bestDist) {
+        bestDist = d
+        best = s
+      }
+    }
+    toggleSitOnSeat(best)
+  }
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -88,20 +123,7 @@ export default function InteractableChairs() {
 
       const seat = nearestSeatRef.current
       if (!seat) return
-
-      if (localPlayerState.emote === 'sit') {
-        setLocalEmote('idle')
-        setPendingSeatTarget(null)
-        return
-      }
-
-      setPendingSeatTarget({
-        x: seat.x,
-        y: seat.y,
-        z: seat.z,
-        rotationY: seat.rotY,
-      })
-      setLocalEmote('sit')
+      toggleSitOnSeat(seat)
     }
 
     window.addEventListener('keydown', onKeyDown)
@@ -113,7 +135,15 @@ export default function InteractableChairs() {
       {BENCHES.map((bench) => {
         const isNear = nearestBenchId === bench.id
         return (
-          <group key={bench.id} position={bench.pos} rotation={[0, bench.rotY, 0]}>
+          <group
+            key={bench.id}
+            position={bench.pos}
+            rotation={[0, bench.rotY, 0]}
+            onClick={(e) => {
+              e.stopPropagation()
+              handleBenchInteract(bench.id)
+            }}
+          >
             <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
               <boxGeometry args={[2.1, 0.12, 0.56]} />
               <meshStandardMaterial color="#d29c6e" roughness={0.85} flatShading />
@@ -136,22 +166,29 @@ export default function InteractableChairs() {
                 position={[0, 1.45, 0]}
                 center
                 distanceFactor={10}
-                wrapperClass="html-pass-through"
-                style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+                style={{ pointerEvents: 'auto', userSelect: 'none', WebkitUserSelect: 'none' }}
               >
                 <div
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleBenchInteract(bench.id)
+                  }}
                   style={{
                     width: 'max-content',
-                    padding: '3px 10px',
+                    padding: '4px 11px',
                     borderRadius: 999,
-                    background: 'rgba(255, 255, 255, 0.92)',
-                    border: '1px solid rgba(5, 150, 105, 0.35)',
+                    background: 'rgba(255, 255, 255, 0.94)',
+                    border: '1px solid rgba(5, 150, 105, 0.4)',
                     color: '#059669',
                     fontSize: 12,
                     fontWeight: 700,
                     whiteSpace: 'nowrap',
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-                    pointerEvents: 'none',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
+                    pointerEvents: 'auto',
+                    cursor: 'pointer',
                   }}
                 >
                   [E] {localPlayerState.emote === 'sit' ? 'ลุก' : 'นั่ง'}

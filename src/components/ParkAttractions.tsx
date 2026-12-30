@@ -54,15 +54,58 @@ function getSwingSeatPose(t: number, index: number) {
 export default function ParkAttractions() {
   const spinRef = useRef<THREE.Group>(null)
   const spinAngleRef = useRef(0)
+  const elapsedRef = useRef(0)
   const horseRefs = useRef<Array<THREE.Group | null>>([])
   const swingRefs = useRef<Array<THREE.Group | null>>([])
 
   const [nearest, setNearest] = useState<PromptTarget | null>(null)
   const nearestRef = useRef<PromptTarget | null>(null)
 
+  const toggleInteractSpot = (spot: PromptTarget | null) => {
+    if (activeRide || localPlayerState.emote === 'sit') {
+      if (activeRide || spot) {
+        setActiveRide(null)
+        setLocalEmote('idle')
+        setPendingSeatTarget(null)
+        return
+      }
+    }
+    if (!spot) return
+    setActiveRide(spot.ride ?? null)
+    setPendingSeatTarget({ x: spot.x, y: spot.y, z: spot.z, rotationY: spot.rotY })
+    setLocalEmote('sit')
+  }
+
+  const handleHorseClick = (index: number) => {
+    const pose = getCarouselHorsePose(elapsedRef.current, spinAngleRef.current, index)
+    toggleInteractSpot({
+      id: `horse-${index}`,
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      rotY: pose.rotY,
+      label: 'นั่งม้าหมุน',
+      ride: { kind: 'carousel', index },
+    })
+  }
+
+  const handleSwingClick = (index: number) => {
+    const pose = getSwingSeatPose(elapsedRef.current, index)
+    toggleInteractSpot({
+      id: `swing-${index}`,
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      rotY: pose.rotY,
+      label: 'นั่งชิงช้า',
+      ride: { kind: 'swing', index },
+    })
+  }
+
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05)
     const t = state.clock.elapsedTime
+    elapsedRef.current = t
     spinAngleRef.current += dt * 0.75
     const spin = spinAngleRef.current
 
@@ -138,21 +181,7 @@ export default function ParkAttractions() {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       if (e.code !== 'KeyE') return
-
-      if (activeRide || localPlayerState.emote === 'sit') {
-        if (activeRide || nearestRef.current) {
-          setActiveRide(null)
-          setLocalEmote('idle')
-          setPendingSeatTarget(null)
-          return
-        }
-      }
-
-      const spot = nearestRef.current
-      if (!spot) return
-      setActiveRide(spot.ride ?? null)
-      setPendingSeatTarget({ x: spot.x, y: spot.y, z: spot.z, rotationY: spot.rotY })
-      setLocalEmote('sit')
+      toggleInteractSpot(nearestRef.current)
     }
 
     window.addEventListener('keydown', onKeyDown)
@@ -205,6 +234,10 @@ export default function ParkAttractions() {
                     horseRefs.current[i] = el
                   }}
                   position={[0, 0.85, 0]}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleHorseClick(i)
+                  }}
                 >
                   <mesh castShadow>
                     <boxGeometry args={[0.38, 0.34, 0.72]} />
@@ -251,6 +284,10 @@ export default function ParkAttractions() {
               swingRefs.current[i] = el
             }}
             position={[x, 2.5, 0]}
+            onClick={(e) => {
+              e.stopPropagation()
+              handleSwingClick(i)
+            }}
           >
             <mesh position={[-0.28, -0.95, 0]}>
               <cylinderGeometry args={[0.02, 0.02, 1.9, 4]} />
@@ -273,7 +310,14 @@ export default function ParkAttractions() {
         { pos: [-6.8, 0, -20.6] as [number, number, number], matColor: '#f7b2c4' },
         { pos: [-6.8, 0, -26.4] as [number, number, number], matColor: '#9cd198' },
       ].map(({ pos, matColor }, idx) => (
-        <group key={idx} position={pos}>
+        <group
+          key={idx}
+          position={pos}
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleInteractSpot(MAT_SEATS[idx])
+          }}
+        >
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} receiveShadow>
             <planeGeometry args={[2.8, 2.2]} />
             <meshStandardMaterial color={matColor} roughness={0.94} />
@@ -304,22 +348,29 @@ export default function ParkAttractions() {
           distanceFactor={10}
           occlude={false}
           zIndexRange={[90, 0]}
-          wrapperClass="html-pass-through"
-          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+          style={{ pointerEvents: 'auto', userSelect: 'none', WebkitUserSelect: 'none' }}
         >
           <div
+            role="button"
+            tabIndex={0}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleInteractSpot(nearest)
+            }}
             style={{
               display: 'inline-block',
-              padding: '3px 10px',
+              padding: '4px 11px',
               borderRadius: 999,
-              background: 'rgba(255, 255, 255, 0.92)',
-              border: '1px solid rgba(5, 150, 105, 0.35)',
+              background: 'rgba(255, 255, 255, 0.94)',
+              border: '1px solid rgba(5, 150, 105, 0.4)',
               color: '#059669',
               fontSize: 12,
               fontWeight: 700,
               whiteSpace: 'nowrap',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-              pointerEvents: 'none',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
+              pointerEvents: 'auto',
+              cursor: 'pointer',
             }}
           >
             [E] {activeRide || localPlayerState.emote === 'sit' ? 'ลง' : nearest.label}

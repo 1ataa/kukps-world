@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type * as THREE from 'three'
-import type { AvatarConfig } from '../hooks/usePlayerSync'
+import { DEFAULT_AVATAR, type AvatarConfig } from '../hooks/usePlayerSync'
 
 interface AvatarMeshProps {
   avatar: AvatarConfig
@@ -19,43 +19,203 @@ export default function AvatarMesh({
   leftArmRef,
   rightArmRef,
 }: AvatarMeshProps) {
+  const shirtStyle = avatar.shirtStyle ?? DEFAULT_AVATAR.shirtStyle
+  const bottomStyle = avatar.bottomStyle ?? DEFAULT_AVATAR.bottomStyle
+  const showTie = avatar.showTie ?? DEFAULT_AVATAR.showTie
+  const tieColor = avatar.tieColor ?? DEFAULT_AVATAR.tieColor
+  const hatColor = avatar.hatColor ?? DEFAULT_AVATAR.hatColor
+
+  const renderLeg = () => {
+    if (bottomStyle === 'shorts') {
+      return (
+        <>
+          {/* Shorts upper leg */}
+          <mesh position={[0, -0.11, 0]} castShadow>
+            <boxGeometry args={[0.27, 0.24, 0.29]} />
+            <meshStandardMaterial color={avatar.pants} roughness={0.85} flatShading />
+          </mesh>
+          {/* Bare lower leg */}
+          <mesh position={[0, -0.35, 0]} castShadow>
+            <boxGeometry args={[0.23, 0.26, 0.25]} />
+            <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
+          </mesh>
+          <mesh position={[0, -0.54, 0.04]} castShadow>
+            <boxGeometry args={[0.27, 0.16, 0.34]} />
+            <meshStandardMaterial color={avatar.shoes} roughness={0.82} flatShading />
+          </mesh>
+        </>
+      )
+    }
+
+    if (bottomStyle === 'skirt') {
+      return (
+        <>
+          {/* Bare leg under skirt */}
+          <mesh position={[0, -0.22, 0]} castShadow>
+            <boxGeometry args={[0.22, 0.42, 0.24]} />
+            <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
+          </mesh>
+          {/* Cute white sock */}
+          <mesh position={[0, -0.44, 0]} castShadow>
+            <boxGeometry args={[0.235, 0.12, 0.255]} />
+            <meshStandardMaterial color="#ffffff" roughness={0.85} flatShading />
+          </mesh>
+          <mesh position={[0, -0.54, 0.04]} castShadow>
+            <boxGeometry args={[0.27, 0.16, 0.34]} />
+            <meshStandardMaterial color={avatar.shoes} roughness={0.82} flatShading />
+          </mesh>
+        </>
+      )
+    }
+
+    // Long pants
+    return (
+      <>
+        <mesh position={[0, -0.24, 0]} castShadow>
+          <boxGeometry args={[0.26, 0.48, 0.28]} />
+          <meshStandardMaterial color={avatar.pants} roughness={0.85} flatShading />
+        </mesh>
+        <mesh position={[0, -0.54, 0.04]} castShadow>
+          <boxGeometry args={[0.27, 0.16, 0.34]} />
+          <meshStandardMaterial color={avatar.shoes} roughness={0.82} flatShading />
+        </mesh>
+      </>
+    )
+  }
+
+  const renderArm = () => {
+    if (shirtStyle === 'tshirt') {
+      return (
+        <>
+          {/* Short sleeve */}
+          <mesh position={[0, -0.1, 0]} castShadow>
+            <boxGeometry args={[0.23, 0.22, 0.25]} />
+            <meshStandardMaterial color={avatar.shirt} roughness={0.85} flatShading />
+          </mesh>
+          {/* Bare forearm + hand */}
+          <mesh position={[0, -0.38, 0]} castShadow>
+            <boxGeometry args={[0.19, 0.38, 0.2]} />
+            <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
+          </mesh>
+        </>
+      )
+    }
+
+    // Uniform / Hoodie long sleeve
+    return (
+      <>
+        <mesh position={[0, -0.24, 0]} castShadow>
+          <boxGeometry args={[shirtStyle === 'hoodie' ? 0.24 : 0.22, 0.48, shirtStyle === 'hoodie' ? 0.26 : 0.24]} />
+          <meshStandardMaterial color={avatar.shirt} roughness={0.85} flatShading />
+        </mesh>
+        <mesh position={[0, -0.53, 0]} castShadow>
+          <boxGeometry args={[0.2, 0.16, 0.21]} />
+          <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
+        </mesh>
+      </>
+    )
+  }
+
   return (
     <group ref={bodyBounceRef}>
       {/* Legs + Shoes */}
       <group ref={leftLegRef} position={[-0.2, 0.62, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.48, 0.28]} />
-          <meshStandardMaterial color={avatar.pants} roughness={0.85} flatShading />
-        </mesh>
-        <mesh position={[0, -0.54, 0.04]} castShadow>
-          <boxGeometry args={[0.27, 0.16, 0.34]} />
-          <meshStandardMaterial color={avatar.shoes} roughness={0.82} flatShading />
-        </mesh>
+        {renderLeg()}
       </group>
       <group ref={rightLegRef} position={[0.2, 0.62, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow>
-          <boxGeometry args={[0.26, 0.48, 0.28]} />
-          <meshStandardMaterial color={avatar.pants} roughness={0.85} flatShading />
-        </mesh>
-        <mesh position={[0, -0.54, 0.04]} castShadow>
-          <boxGeometry args={[0.27, 0.16, 0.34]} />
-          <meshStandardMaterial color={avatar.shoes} roughness={0.82} flatShading />
-        </mesh>
+        {renderLeg()}
       </group>
+
+      {/* Low-poly pleated A-line skirt */}
+      {bottomStyle === 'skirt' && (
+        <group position={[0, 0.56, 0]}>
+          <mesh castShadow receiveShadow>
+            <cylinderGeometry args={[0.37, 0.5, 0.36, 8]} />
+            <meshStandardMaterial color={avatar.pants} roughness={0.86} flatShading />
+          </mesh>
+          {/* Waistband */}
+          <mesh position={[0, 0.16, 0]}>
+            <cylinderGeometry args={[0.38, 0.38, 0.06, 8]} />
+            <meshStandardMaterial color={avatar.pants} roughness={0.8} flatShading />
+          </mesh>
+        </group>
+      )}
 
       {/* Torso / Shirt */}
       <mesh position={[0, 0.96, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.74, 0.72, 0.44]} />
+        <boxGeometry
+          args={[
+            shirtStyle === 'hoodie' ? 0.78 : 0.74,
+            0.72,
+            shirtStyle === 'hoodie' ? 0.48 : 0.44,
+          ]}
+        />
         <meshStandardMaterial color={avatar.shirt} roughness={0.85} flatShading />
       </mesh>
-      <mesh position={[0, 0.96, 0.23]}>
-        <boxGeometry args={[0.12, 0.42, 0.04]} />
-        <meshStandardMaterial color="#4c8c64" roughness={0.8} flatShading />
-      </mesh>
+
+      {/* Shirt style accents */}
+      {shirtStyle === 'uniform' && (
+        <>
+          {/* Shirt collar */}
+          <mesh position={[-0.14, 1.3, 0.14]} rotation={[0.15, 0, -0.25]}>
+            <boxGeometry args={[0.22, 0.08, 0.22]} />
+            <meshStandardMaterial color={avatar.shirt} roughness={0.82} flatShading />
+          </mesh>
+          <mesh position={[0.14, 1.3, 0.14]} rotation={[0.15, 0, 0.25]}>
+            <boxGeometry args={[0.22, 0.08, 0.22]} />
+            <meshStandardMaterial color={avatar.shirt} roughness={0.82} flatShading />
+          </mesh>
+        </>
+      )}
+
+      {shirtStyle === 'tshirt' && (
+        <mesh position={[0, 1.3, 0.16]}>
+          <boxGeometry args={[0.3, 0.06, 0.14]} />
+          <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
+        </mesh>
+      )}
+
+      {shirtStyle === 'hoodie' && (
+        <>
+          {/* Hood resting on back of neck */}
+          <mesh position={[0, 1.34, -0.22]} rotation={[-0.2, 0, 0]} castShadow>
+            <boxGeometry args={[0.56, 0.22, 0.28]} />
+            <meshStandardMaterial color={avatar.shirt} roughness={0.88} flatShading />
+          </mesh>
+          {/* Front kangaroo pocket */}
+          <mesh position={[0, 0.78, 0.245]} castShadow>
+            <boxGeometry args={[0.46, 0.22, 0.06]} />
+            <meshStandardMaterial color={avatar.shirt} roughness={0.9} flatShading />
+          </mesh>
+          {/* Drawstrings */}
+          <mesh position={[-0.08, 1.15, 0.25]}>
+            <boxGeometry args={[0.03, 0.22, 0.02]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.8} />
+          </mesh>
+          <mesh position={[0.08, 1.15, 0.25]}>
+            <boxGeometry args={[0.03, 0.22, 0.02]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.8} />
+          </mesh>
+        </>
+      )}
+
+      {/* Optional Tie */}
+      {showTie && (
+        <group position={[0, 0.98, shirtStyle === 'hoodie' ? 0.255 : 0.235]}>
+          <mesh position={[0, 0.22, 0]}>
+            <boxGeometry args={[0.14, 0.09, 0.04]} />
+            <meshStandardMaterial color={tieColor} roughness={0.78} flatShading />
+          </mesh>
+          <mesh position={[0, -0.02, 0]}>
+            <boxGeometry args={[0.11, 0.4, 0.04]} />
+            <meshStandardMaterial color={tieColor} roughness={0.78} flatShading />
+          </mesh>
+        </group>
+      )}
 
       {/* Backpack */}
       {avatar.bag !== 'none' && (
-        <mesh position={[0, 0.98, -0.31]} castShadow>
+        <mesh position={[0, 0.98, shirtStyle === 'hoodie' ? -0.34 : -0.31]} castShadow>
           <boxGeometry args={[0.52, 0.52, 0.22]} />
           <meshStandardMaterial color={avatar.bag} roughness={0.85} flatShading />
         </mesh>
@@ -63,24 +223,10 @@ export default function AvatarMesh({
 
       {/* Arms pivoted from shoulders */}
       <group ref={leftArmRef} position={[-0.5, 1.24, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow>
-          <boxGeometry args={[0.22, 0.48, 0.24]} />
-          <meshStandardMaterial color={avatar.shirt} roughness={0.85} flatShading />
-        </mesh>
-        <mesh position={[0, -0.53, 0]} castShadow>
-          <boxGeometry args={[0.2, 0.16, 0.21]} />
-          <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
-        </mesh>
+        {renderArm()}
       </group>
       <group ref={rightArmRef} position={[0.5, 1.24, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow>
-          <boxGeometry args={[0.22, 0.48, 0.24]} />
-          <meshStandardMaterial color={avatar.shirt} roughness={0.85} flatShading />
-        </mesh>
-        <mesh position={[0, -0.53, 0]} castShadow>
-          <boxGeometry args={[0.2, 0.16, 0.21]} />
-          <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
-        </mesh>
+        {renderArm()}
       </group>
 
       {/* Head */}
@@ -89,7 +235,7 @@ export default function AvatarMesh({
         <meshStandardMaterial color={avatar.skin} roughness={0.82} flatShading />
       </mesh>
 
-      {/* Hair Styles (offset cleanly outside head bounds to prevent forehead z-fighting) */}
+      {/* Hair Styles */}
       {avatar.hairStyle === 'short' && (
         <>
           <mesh position={[0, 1.94, 0.0]} castShadow>
@@ -102,6 +248,7 @@ export default function AvatarMesh({
           </mesh>
         </>
       )}
+
       {avatar.hairStyle === 'bob' && (
         <>
           <mesh position={[0, 1.95, 0.0]} castShadow>
@@ -122,6 +269,85 @@ export default function AvatarMesh({
           </mesh>
         </>
       )}
+
+      {avatar.hairStyle === 'long' && (
+        <>
+          {/* Crown + bangs */}
+          <mesh position={[0, 1.95, 0.0]} castShadow>
+            <boxGeometry args={[0.72, 0.24, 0.72]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          {/* Long flowing back hair */}
+          <mesh position={[0, 1.32, -0.31]} castShadow>
+            <boxGeometry args={[0.74, 1.18, 0.16]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          {/* Long side strands */}
+          <mesh position={[-0.35, 1.44, 0.04]} castShadow>
+            <boxGeometry args={[0.11, 0.82, 0.44]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          <mesh position={[0.35, 1.44, 0.04]} castShadow>
+            <boxGeometry args={[0.11, 0.82, 0.44]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+        </>
+      )}
+
+      {avatar.hairStyle === 'ponytail' && (
+        <>
+          <mesh position={[0, 1.94, 0.0]} castShadow>
+            <boxGeometry args={[0.7, 0.24, 0.7]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          <mesh position={[0, 1.72, -0.31]}>
+            <boxGeometry args={[0.7, 0.4, 0.12]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          {/* Hair tie */}
+          <mesh position={[0, 1.82, -0.4]}>
+            <boxGeometry args={[0.18, 0.1, 0.1]} />
+            <meshStandardMaterial color={hatColor} roughness={0.8} flatShading />
+          </mesh>
+          {/* High ponytail tail */}
+          <mesh position={[0, 1.5, -0.48]} rotation={[0.22, 0, 0]} castShadow>
+            <boxGeometry args={[0.24, 0.68, 0.2]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+        </>
+      )}
+
+      {avatar.hairStyle === 'twintails' && (
+        <>
+          <mesh position={[0, 1.95, 0.0]} castShadow>
+            <boxGeometry args={[0.72, 0.24, 0.72]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          <mesh position={[0, 1.72, -0.31]}>
+            <boxGeometry args={[0.72, 0.4, 0.12]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          {/* Left twintail */}
+          <mesh position={[-0.44, 1.84, -0.08]}>
+            <boxGeometry args={[0.12, 0.1, 0.12]} />
+            <meshStandardMaterial color={hatColor} roughness={0.8} flatShading />
+          </mesh>
+          <mesh position={[-0.5, 1.48, -0.1]} rotation={[0, 0, -0.15]} castShadow>
+            <boxGeometry args={[0.2, 0.72, 0.2]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+          {/* Right twintail */}
+          <mesh position={[0.44, 1.84, -0.08]}>
+            <boxGeometry args={[0.12, 0.1, 0.12]} />
+            <meshStandardMaterial color={hatColor} roughness={0.8} flatShading />
+          </mesh>
+          <mesh position={[0.5, 1.48, -0.1]} rotation={[0, 0, 0.15]} castShadow>
+            <boxGeometry args={[0.2, 0.72, 0.2]} />
+            <meshStandardMaterial color={avatar.hairColor} roughness={0.9} flatShading />
+          </mesh>
+        </>
+      )}
+
       {avatar.hairStyle === 'spiky' && (
         <>
           <mesh position={[0, 1.94, 0.0]} castShadow>
@@ -142,6 +368,7 @@ export default function AvatarMesh({
           </mesh>
         </>
       )}
+
       {avatar.hairStyle === 'bun' && (
         <>
           <mesh position={[0, 1.94, 0.0]} castShadow>
@@ -219,16 +446,16 @@ export default function AvatarMesh({
         </group>
       )}
 
-      {/* Hats */}
+      {/* Hats & Head Accessories (using hatColor) */}
       {avatar.hat === 'cap' && (
         <group position={[0, 2.0, 0]}>
           <mesh position={[0, 0.08, -0.02]} castShadow>
             <boxGeometry args={[0.7, 0.24, 0.7]} />
-            <meshStandardMaterial color="#059669" roughness={0.75} flatShading />
+            <meshStandardMaterial color={hatColor} roughness={0.75} flatShading />
           </mesh>
           <mesh position={[0, -0.02, 0.42]} castShadow>
             <boxGeometry args={[0.62, 0.06, 0.32]} />
-            <meshStandardMaterial color="#047857" roughness={0.75} flatShading />
+            <meshStandardMaterial color={hatColor} roughness={0.82} flatShading />
           </mesh>
         </group>
       )}
@@ -236,11 +463,11 @@ export default function AvatarMesh({
         <group position={[0, 2.02, 0]}>
           <mesh position={[0, 0.06, -0.01]} castShadow>
             <dodecahedronGeometry args={[0.42, 0]} />
-            <meshStandardMaterial color="#e07a5f" roughness={0.92} flatShading />
+            <meshStandardMaterial color={hatColor} roughness={0.92} flatShading />
           </mesh>
           <mesh position={[0, -0.04, 0]} castShadow>
             <boxGeometry args={[0.72, 0.14, 0.7]} />
-            <meshStandardMaterial color="#c9654b" roughness={0.92} flatShading />
+            <meshStandardMaterial color={hatColor} roughness={0.95} flatShading />
           </mesh>
           <mesh position={[0, 0.42, 0]} castShadow>
             <dodecahedronGeometry args={[0.12, 0]} />
@@ -252,11 +479,27 @@ export default function AvatarMesh({
         <group position={[0, 2.02, 0]}>
           <mesh position={[0, -0.02, 0]} castShadow>
             <cylinderGeometry args={[0.56, 0.62, 0.08, 8]} />
-            <meshStandardMaterial color="#f5e6c8" roughness={0.85} flatShading />
+            <meshStandardMaterial color={hatColor} roughness={0.85} flatShading />
           </mesh>
           <mesh position={[0, 0.14, 0]} castShadow>
             <cylinderGeometry args={[0.36, 0.42, 0.28, 8]} />
-            <meshStandardMaterial color="#ebd7b2" roughness={0.85} flatShading />
+            <meshStandardMaterial color={hatColor} roughness={0.88} flatShading />
+          </mesh>
+        </group>
+      )}
+      {avatar.hat === 'bow' && (
+        <group position={[0.26, 2.04, 0.18]} rotation={[0.1, 0.2, -0.22]}>
+          <mesh position={[-0.12, 0, 0]} rotation={[0, 0, 0.28]} castShadow>
+            <boxGeometry args={[0.18, 0.12, 0.07]} />
+            <meshStandardMaterial color={hatColor} roughness={0.75} flatShading />
+          </mesh>
+          <mesh position={[0.12, 0, 0]} rotation={[0, 0, -0.28]} castShadow>
+            <boxGeometry args={[0.18, 0.12, 0.07]} />
+            <meshStandardMaterial color={hatColor} roughness={0.75} flatShading />
+          </mesh>
+          <mesh position={[0, 0, 0.01]} castShadow>
+            <boxGeometry args={[0.08, 0.09, 0.09]} />
+            <meshStandardMaterial color={hatColor} roughness={0.7} flatShading />
           </mesh>
         </group>
       )}

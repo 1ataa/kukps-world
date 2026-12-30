@@ -68,7 +68,7 @@ function checkXoWinner(board: XoBoard): { winner: string | null; line: number[] 
   return { winner: null, line: null }
 }
 
-// --- Checkers (หมากฮอส) helpers ---
+// --- Thai Checkers (หมากฮอสไทย) helpers ---
 type CheckersColor = 'G' | 'R'
 interface CheckersPiece {
   c: CheckersColor
@@ -80,11 +80,12 @@ function createCheckersBoard(): CheckersBoard {
   const board: CheckersBoard = Array.from({ length: 8 }, () =>
     Array<CheckersPiece | null>(8).fill(null),
   )
+  // Thai Checkers: 8 pieces per side on the back 2 rows (dark squares only)
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       if ((r + c) % 2 === 1) {
-        if (r < 3) board[r][c] = { c: 'R' }
-        else if (r > 4) board[r][c] = { c: 'G' }
+        if (r < 2) board[r][c] = { c: 'R' }
+        else if (r > 5) board[r][c] = { c: 'G' }
       }
     }
   }
@@ -97,17 +98,54 @@ interface CheckersMove {
   capture?: [number, number]
 }
 
-function getValidMoves(board: CheckersBoard, row: number, col: number): CheckersMove[] {
+function getValidMoves(
+  board: CheckersBoard,
+  row: number,
+  col: number,
+  capturesOnly = false,
+): CheckersMove[] {
   const piece = board[row]?.[col]
   if (!piece) return []
-  const dirs: Array<[number, number]> = piece.k
-    ? [
-        [-1, -1],
-        [-1, 1],
-        [1, -1],
-        [1, 1],
-      ]
-    : piece.c === 'G'
+
+  const moves: CheckersMove[] = []
+
+  if (piece.k) {
+    // Flying King (ฮอส): slides any distance diagonally; can capture distant enemy and land on the next empty square
+    const dirs: Array<[number, number]> = [
+      [-1, -1],
+      [-1, 1],
+      [1, -1],
+      [1, 1],
+    ]
+    for (const [dr, dc] of dirs) {
+      let nr = row + dr
+      let nc = col + dc
+      while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+        const cell = board[nr][nc]
+        if (!cell) {
+          if (!capturesOnly) {
+            moves.push({ r: nr, c: nc })
+          }
+          nr += dr
+          nc += dc
+        } else {
+          if (cell.c !== piece.c) {
+            const jr = nr + dr
+            const jc = nc + dc
+            if (jr >= 0 && jr < 8 && jc >= 0 && jc < 8 && !board[jr][jc]) {
+              moves.push({ r: jr, c: jc, capture: [nr, nc] })
+            }
+          }
+          break
+        }
+      }
+    }
+    return moves
+  }
+
+  // Regular piece (เบี้ย): moves and captures forward diagonally
+  const dirs: Array<[number, number]> =
+    piece.c === 'G'
       ? [
           [-1, -1],
           [-1, 1],
@@ -117,13 +155,14 @@ function getValidMoves(board: CheckersBoard, row: number, col: number): Checkers
           [1, 1],
         ]
 
-  const moves: CheckersMove[] = []
   for (const [dr, dc] of dirs) {
     const nr = row + dr
     const nc = col + dc
     if (nr < 0 || nr >= 8 || nc < 0 || nc >= 8) continue
     if (!board[nr][nc]) {
-      moves.push({ r: nr, c: nc })
+      if (!capturesOnly) {
+        moves.push({ r: nr, c: nc })
+      }
     } else if (board[nr][nc]?.c !== piece.c) {
       const jr = nr + dr
       const jc = nc + dc
@@ -135,18 +174,29 @@ function getValidMoves(board: CheckersBoard, row: number, col: number): Checkers
   return moves
 }
 
-function checkCheckersWinner(board: CheckersBoard): string | null {
+function checkCheckersWinner(board: CheckersBoard, nextTurn?: CheckersColor): string | null {
   let gCount = 0
   let rCount = 0
+  let nextHasMove = false
+
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const p = board[r][c]
-      if (p?.c === 'G') gCount++
-      else if (p?.c === 'R') rCount++
+      if (!p) continue
+      if (p.c === 'G') gCount++
+      else if (p.c === 'R') rCount++
+      if (nextTurn && p.c === nextTurn && !nextHasMove) {
+        if (getValidMoves(board, r, c).length > 0) {
+          nextHasMove = true
+        }
+      }
     }
   }
   if (rCount === 0) return 'G'
   if (gCount === 0) return 'R'
+  if (nextTurn && !nextHasMove) {
+    return nextTurn === 'G' ? 'R' : 'G'
+  }
   return null
 }
 
@@ -309,13 +359,19 @@ export function BoardGamesScene() {
                 distanceFactor={10}
                 occlude={false}
                 zIndexRange={[90, 0]}
-                wrapperClass="html-pass-through"
-                style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+                style={{ pointerEvents: 'auto', userSelect: 'none', WebkitUserSelect: 'none' }}
               >
                 <div
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setOpenTable(table.id)
+                  }}
                   style={{
                     display: 'inline-block',
-                    padding: '3px 10px',
+                    padding: '4px 11px',
                     borderRadius: 999,
                     background: 'rgba(255, 255, 255, 0.94)',
                     border: '1px solid rgba(5, 150, 105, 0.4)',
@@ -323,8 +379,9 @@ export function BoardGamesScene() {
                     fontSize: 12,
                     fontWeight: 700,
                     whiteSpace: 'nowrap',
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-                    pointerEvents: 'none',
+                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
+                    pointerEvents: 'auto',
+                    cursor: 'pointer',
                   }}
                 >
                   [E] เล่น{isXo ? ' XO' : 'หมากฮอส'}
@@ -345,12 +402,14 @@ export function BoardGameModal() {
   const [activeId, setActiveId] = useState<string | null>(openTableId)
   const [, forceTick] = useState(0)
   const [selected, setSelected] = useState<[number, number] | null>(null)
+  const [chainPos, setChainPos] = useState<[number, number] | null>(null)
   const [lastKey, setLastKey] = useState<string>('')
 
   useEffect(() => {
     const onOpen = (id: string | null) => {
       setActiveId(id)
       setSelected(null)
+      setChainPos(null)
     }
     openListeners.add(onOpen)
 
@@ -366,6 +425,7 @@ export function BoardGameModal() {
         seq: cur.seq + 1,
       })
       setSelected(null)
+      setChainPos(null)
       forceTick((n) => n + 1)
     })
 
@@ -401,6 +461,7 @@ export function BoardGameModal() {
 
   const resetGame = () => {
     setSelected(null)
+    setChainPos(null)
     setLastKey('')
     if (table.game === 'xo') {
       commitState(createXoBoard(), 'X', null)
@@ -420,27 +481,52 @@ export function BoardGameModal() {
     commitState(next, state.turn === 'X' ? 'O' : 'X', winner)
   }
 
-  // Checkers move handler
+  // Checkers move handler (Thai Checkers with multi-jump chain capture)
   const ckBoard = state.board as CheckersBoard
-  const validMoves = selected ? getValidMoves(ckBoard, selected[0], selected[1]) : []
+  const activeSelected = chainPos ?? selected
+  const validMoves = activeSelected
+    ? getValidMoves(ckBoard, activeSelected[0], activeSelected[1], Boolean(chainPos))
+    : []
 
   const handleCkClick = (r: number, c: number) => {
     if (state.winner) return
     const move = validMoves.find((m) => m.r === r && m.c === c)
-    if (selected && move) {
+    if (activeSelected && move) {
       const next = ckBoard.map((row) => row.map((cell) => (cell ? { ...cell } : null)))
-      const piece = next[selected[0]][selected[1]]!
-      next[selected[0]][selected[1]] = null
+      const piece = next[activeSelected[0]][activeSelected[1]]!
+      const wasKing = Boolean(piece.k)
+      next[activeSelected[0]][activeSelected[1]] = null
       if (move.capture) next[move.capture[0]][move.capture[1]] = null
       if (piece.c === 'G' && r === 0) piece.k = true
       if (piece.c === 'R' && r === 7) piece.k = true
+      const justPromoted = !wasKing && Boolean(piece.k)
       next[r][c] = piece
-      const winner = checkCheckersWinner(next)
-      setSelected(null)
+
       setLastKey(`ck-${r}-${c}-${Date.now()}`)
-      commitState(next, state.turn === 'G' ? 'R' : 'G', winner)
+
+      // Check for chain capture (multi-jump) if this move captured an enemy
+      if (move.capture && !justPromoted) {
+        const moreCaptures = getValidMoves(next, r, c, true)
+        const immediateWin = checkCheckersWinner(next)
+        if (!immediateWin && moreCaptures.length > 0) {
+          setChainPos([r, c])
+          setSelected([r, c])
+          commitState(next, state.turn, null)
+          return
+        }
+      }
+
+      const nextTurn: CheckersColor = state.turn === 'G' ? 'R' : 'G'
+      const winner = checkCheckersWinner(next, nextTurn)
+      setChainPos(null)
+      setSelected(null)
+      commitState(next, nextTurn, winner)
       return
     }
+
+    // During a forced chain capture, keep selection locked on the jumping piece
+    if (chainPos) return
+
     const piece = ckBoard[r]?.[c]
     if (piece && piece.c === state.turn) {
       setSelected([r, c])
@@ -521,6 +607,11 @@ export function BoardGameModal() {
                   <strong style={{ color: state.turn === 'X' || state.turn === 'G' ? '#059669' : '#e11d48' }}>
                     {table.game === 'xo' ? state.turn : state.turn === 'G' ? 'เขียว' : 'ชมพู'}
                   </strong>
+                  {chainPos && (
+                    <span style={{ marginLeft: 6, color: '#d97706', fontWeight: 700 }}>
+                      (กินต่อได้!)
+                    </span>
+                  )}
                 </>
               )}
             </div>
@@ -618,7 +709,7 @@ export function BoardGameModal() {
             {ckBoard.map((row, r) =>
               row.map((piece, c) => {
                 const isDark = (r + c) % 2 === 1
-                const isSelected = selected?.[0] === r && selected?.[1] === c
+                const isSelected = activeSelected?.[0] === r && activeSelected?.[1] === c
                 const moveTarget = validMoves.find((m) => m.r === r && m.c === c)
                 return (
                   <button
@@ -647,9 +738,11 @@ export function BoardGameModal() {
                           borderRadius: '50%',
                           background: piece.c === 'G' ? '#059669' : '#e11d48',
                           border: piece.k ? '2.5px solid #fbbf24' : '2px solid rgba(255,255,255,0.8)',
-                          boxShadow: '0 2px 5px rgba(0,0,0,0.28)',
+                          boxShadow: piece.k
+                            ? '0 0 0 2px rgba(251, 191, 36, 0.85), inset 0 0 0 2px rgba(254, 240, 138, 0.75), 0 2px 6px rgba(0,0,0,0.32)'
+                            : '0 2px 5px rgba(0,0,0,0.28)',
                           color: '#fef08a',
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: 800,
                           display: 'inline-flex',
                           alignItems: 'center',
