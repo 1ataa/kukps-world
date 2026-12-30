@@ -1,7 +1,14 @@
 import { useEffect } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
-import { RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
-import { getEffectiveVoiceVolume } from './useAppSettings'
+import {
+  RemoteAudioTrack,
+  RoomEvent,
+  Track,
+  type RemoteParticipant,
+  type RemoteTrack,
+  type RemoteTrackPublication,
+} from 'livekit-client'
+import { appSettings, subscribeAppSettings } from './useAppSettings'
 
 export type PlayerEmote = 'idle' | 'wave' | 'dance' | 'sit'
 export type HairStyle =
@@ -89,6 +96,7 @@ export interface LocalPlayerTransform {
   occupiedAt?: number | null
   isHoldingRod?: boolean
   isFishing?: boolean
+  heldItemId?: string | null
 }
 
 export interface RemotePlayerState extends LocalPlayerTransform {
@@ -125,6 +133,7 @@ interface PositionPacket {
   occupiedAt?: number | null
   isHoldingRod?: boolean
   isFishing?: boolean
+  heldItemId?: string | null
 }
 
 interface ChatPacket {
@@ -143,6 +152,17 @@ export interface BoardGamePacket {
   winner: string | null
   lastMoveBy?: string
   timestamp: number
+}
+
+export interface GiftGivePacket {
+  type: 'gift_give'
+  giftId: string
+  fromId: string
+  fromName: string
+  toId: string
+  itemId: string
+  itemName: string
+  sentAt: number
 }
 
 const SYNC_INTERVAL_MS = 80
@@ -171,6 +191,7 @@ export const localPlayerState: LocalPlayerTransform = {
   occupiedAt: null,
   isHoldingRod: false,
   isFishing: false,
+  heldItemId: null,
 }
 
 export let localPlayerIdentity = ''
@@ -307,13 +328,16 @@ export const remotePlayersMap = new Map<string, RemotePlayerState>()
 
 type Listener = () => void
 type BoardGameListener = (packet: BoardGamePacket) => void
+type GiftGiveListener = (packet: GiftGivePacket) => void
 const rosterListeners = new Set<Listener>()
 const localUiListeners = new Set<Listener>()
 const remoteChatListeners = new Map<string, Set<Listener>>()
 const boardGameListeners = new Set<BoardGameListener>()
+const giftGiveListeners = new Set<GiftGiveListener>()
 
 let sendChatFn: ((text: string) => void) | null = null
 let sendBoardGameFn: ((packet: BoardGamePacket) => void) | null = null
+let sendGiftGiveFn: ((packet: GiftGivePacket) => void) | null = null
 
 function notifyRosterListeners() {
   rosterListeners.forEach((listener) => listener())
@@ -372,6 +396,32 @@ export function sendBoardGamePacket(
   sendBoardGameFn?.(full)
 }
 
+export function subscribeGiftGive(listener: GiftGiveListener): () => void {
+  giftGiveListeners.add(listener)
+  return () => {
+    giftGiveListeners.delete(listener)
+  }
+}
+
+export function sendGiftGivePacket(
+  packet: Omit<GiftGivePacket, 'type' | 'sentAt' | 'fromId' | 'fromName'>,
+) {
+  const full: GiftGivePacket = {
+    type: 'gift_give',
+    ...packet,
+    fromId: localPlayerIdentity,
+    fromName: localPlayerState.name || 'ผู้เล่น',
+    sentAt: Date.now(),
+  }
+  sendGiftGiveFn?.(full)
+}
+
+export function setLocalHeldItemId(itemId: string | null) {
+  if (localPlayerState.heldItemId === itemId) return
+  localPlayerState.heldItemId = itemId
+  notifyLocalUiListeners()
+}
+
 export function getRemotePlayerIds(): string[] {
   return Array.from(remotePlayersMap.keys())
 }
@@ -425,6 +475,106 @@ function calcProximityVolume(dist: number): number {
   return t * t
 }
 
+function calcFinalVoiceGain(proximityFactor: number): number {
+  if (appSettings.voiceMuted || appSettings.voiceVolume <= 0 || proximityFactor <= 0) {
+    return 0
+  }
+  return Math.pow(Math.min(1, Math.max(0, appSettings.voiceVolume)), 1.5) * proximityFactor
+}
+
+// Dedicated singleton Web Audio API context for LiveKit remote voice (separate from Lo-fi BGM)
+interface VoiceGainEntry {
+  source: MediaStreamAudioSourceNode
+  gain: GainNode
+  mediaStreamTrackId: string
+}
+
+let voiceAudioCtx: AudioContext | null = null
+const voiceGainNodes = new Map<string, VoiceGainEntry>()
+
+function getVoiceAudioContext(): AudioContext | null {
+  if (voiceAudioCtx) return voiceAudioCtx
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return null
+    const ctx = new AudioCtx()
+    ctx.addEventListener('statechange', () => {
+      const state = ctx.state as string
+      if (!document.hidden && (state === 'suspended' || state === 'interrupted')) {
+        ctx.resume().catch(() => {})
+      }
+    })
+    voiceAudioCtx = ctx
+    return ctx
+  } catch {
+    return null
+  }
+}
+
+function resumeVoiceAudioContext() {
+  const ctx = getVoiceAudioContext()
+  if (!ctx) return
+  const state = ctx.state as string
+  if (state === 'suspended' || state === 'interrupted') {
+    ctx.resume().catch(() => {})
+  }
+}
+
+function detachVoiceNode(trackKey: string) {
+  const entry = voiceGainNodes.get(trackKey)
+  if (!entry) return
+  try {
+    entry.source.disconnect()
+  } catch {
+    // Ignore disconnect errors
+  }
+  try {
+    entry.gain.disconnect()
+  } catch {
+    // Ignore disconnect errors
+  }
+  voiceGainNodes.delete(trackKey)
+}
+
+function ensureVoiceNode(trackKey: string, track: RemoteAudioTrack): VoiceGainEntry | null {
+  const mst = track.mediaStreamTrack
+  if (!mst || mst.readyState === 'ended') return null
+  const ctx = getVoiceAudioContext()
+  if (!ctx) return null
+
+  const existing = voiceGainNodes.get(trackKey)
+  if (existing) {
+    if (existing.mediaStreamTrackId === mst.id) return existing
+    detachVoiceNode(trackKey)
+  }
+
+  try {
+    // Ensure underlying <audio> elements stay muted so Web Audio GainNode is the sole audio output
+    for (const el of track.attachedElements) {
+      el.muted = true
+    }
+    const stream = new MediaStream([mst])
+    const source = ctx.createMediaStreamSource(stream)
+    const gain = ctx.createGain()
+    gain.gain.value = 0
+    source.connect(gain)
+    gain.connect(ctx.destination)
+    const entry: VoiceGainEntry = { source, gain, mediaStreamTrackId: mst.id }
+    voiceGainNodes.set(trackKey, entry)
+    return entry
+  } catch {
+    return null
+  }
+}
+
+function detachAllVoiceNodes() {
+  for (const key of Array.from(voiceGainNodes.keys())) {
+    detachVoiceNode(key)
+  }
+}
+
 function isValidEmote(value: unknown): value is PlayerEmote {
   return value === 'idle' || value === 'wave' || value === 'dance' || value === 'sit'
 }
@@ -453,6 +603,7 @@ export function usePlayerSync() {
     let lastSentOccupiedAt: number | null = null
     let lastSentHoldingRod = false
     let lastSentFishing = false
+    let lastSentHeldItemId: string | null = null
     let lastSentAt = 0
 
     sendChatFn = (text: string) => {
@@ -471,6 +622,11 @@ export function usePlayerSync() {
       room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
     }
 
+    sendGiftGiveFn = (packet: GiftGivePacket) => {
+      const bytes = encoder.encode(JSON.stringify(packet))
+      room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
+    }
+
     const handleDataReceived = (payload: Uint8Array, participant?: { identity: string }) => {
       const identity = participant?.identity
       if (!identity || identity === room.localParticipant.identity) return
@@ -478,7 +634,28 @@ export function usePlayerSync() {
       try {
         const raw = JSON.parse(decoder.decode(payload)) as Partial<Omit<PositionPacket, 'type'>> &
           Partial<Omit<ChatPacket, 'type'>> &
-          Partial<Omit<BoardGamePacket, 'type'>> & { type?: string }
+          Partial<Omit<BoardGamePacket, 'type'>> &
+          Partial<Omit<GiftGivePacket, 'type'>> & { type?: string }
+
+        if (
+          raw.type === 'gift_give' &&
+          typeof raw.giftId === 'string' &&
+          typeof raw.toId === 'string' &&
+          typeof raw.itemId === 'string'
+        ) {
+          const packet: GiftGivePacket = {
+            type: 'gift_give',
+            giftId: raw.giftId,
+            fromId: typeof raw.fromId === 'string' ? raw.fromId : identity,
+            fromName: typeof raw.fromName === 'string' ? raw.fromName : identity,
+            toId: raw.toId,
+            itemId: raw.itemId,
+            itemName: typeof raw.itemName === 'string' ? raw.itemName : raw.itemId,
+            sentAt: typeof raw.sentAt === 'number' ? raw.sentAt : Date.now(),
+          }
+          giftGiveListeners.forEach((listener) => listener(packet))
+          return
+        }
 
         if (raw.type === 'board_game' && typeof raw.tableId === 'string' && (raw.game === 'xo' || raw.game === 'checkers')) {
           const packet: BoardGamePacket = {
@@ -552,6 +729,7 @@ export function usePlayerSync() {
           typeof raw.occupiedAt === 'number' ? raw.occupiedAt : null
         const isHoldingRod = typeof raw.isHoldingRod === 'boolean' ? raw.isHoldingRod : false
         const isFishing = typeof raw.isFishing === 'boolean' ? raw.isFishing : false
+        const heldItemId = typeof raw.heldItemId === 'string' ? raw.heldItemId : null
         const avatarChanged =
           Boolean(existing) && JSON.stringify(existing?.avatar) !== JSON.stringify(avatar)
 
@@ -573,6 +751,7 @@ export function usePlayerSync() {
           occupiedAt,
           isHoldingRod,
           isFishing,
+          heldItemId,
           lastSeen: Date.now(),
         })
 
@@ -606,14 +785,125 @@ export function usePlayerSync() {
       }
     }
 
-    const handleParticipantDisconnected = (participant: { identity: string }) => {
+    const applyAllRemoteVoiceVolumes = () => {
+      const ctx = voiceAudioCtx
+      room.remoteParticipants.forEach((participant) => {
+        const state = remotePlayersMap.get(participant.identity)
+        let proximityFactor = 1
+        if (state) {
+          const rx = state.x - localPlayerState.x
+          const ry = state.y - localPlayerState.y
+          const rz = state.z - localPlayerState.z
+          const dist = Math.sqrt(rx * rx + ry * ry + rz * rz)
+          proximityFactor = calcProximityVolume(dist)
+        }
+        const finalGain = calcFinalVoiceGain(proximityFactor)
+
+        participant.audioTrackPublications.forEach((pub) => {
+          if (!pub.track || pub.track.kind !== Track.Kind.Audio || !(pub.track instanceof RemoteAudioTrack)) {
+            return
+          }
+          const trackKey = pub.trackSid || `${participant.identity}:${pub.track.mediaStreamTrack?.id ?? 'audio'}`
+          if (pub.isMuted) {
+            const existing = voiceGainNodes.get(trackKey)
+            if (existing && ctx) {
+              existing.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.04)
+            }
+            return
+          }
+
+          const node = ensureVoiceNode(trackKey, pub.track)
+          if (node && voiceAudioCtx) {
+            // Keep HTMLAudioElement muted so only GainNode outputs audio
+            for (const el of pub.track.attachedElements) {
+              if (!el.muted) el.muted = true
+            }
+            node.gain.gain.setTargetAtTime(finalGain, voiceAudioCtx.currentTime, 0.04)
+          } else {
+            // Fallback when Web Audio API is unavailable
+            pub.track.setVolume(finalGain)
+          }
+        })
+      })
+    }
+
+    const handleTrackSubscribed = (
+      track: RemoteTrack,
+      pub: RemoteTrackPublication,
+      participant: RemoteParticipant,
+    ) => {
+      if (track.kind === Track.Kind.Audio && track instanceof RemoteAudioTrack) {
+        const trackKey = pub.trackSid || `${participant.identity}:${track.mediaStreamTrack?.id ?? 'audio'}`
+        ensureVoiceNode(trackKey, track)
+        applyAllRemoteVoiceVolumes()
+      }
+    }
+
+    const handleTrackUnsubscribed = (
+      track: RemoteTrack,
+      pub: RemoteTrackPublication,
+      participant: RemoteParticipant,
+    ) => {
+      if (track.kind === Track.Kind.Audio) {
+        const trackKey = pub.trackSid || `${participant.identity}:${track.mediaStreamTrack?.id ?? 'audio'}`
+        detachVoiceNode(trackKey)
+      }
+    }
+
+    const handleTrackMuted = (pub: { trackSid?: string; kind?: Track.Kind }) => {
+      if (pub.kind === Track.Kind.Audio && pub.trackSid) {
+        detachVoiceNode(pub.trackSid)
+      }
+    }
+
+    const handleTrackUnmuted = (pub: { trackSid?: string; kind?: Track.Kind; track?: unknown }) => {
+      if (pub.kind === Track.Kind.Audio && pub.track instanceof RemoteAudioTrack && pub.trackSid) {
+        ensureVoiceNode(pub.trackSid, pub.track)
+        applyAllRemoteVoiceVolumes()
+      }
+    }
+
+    const handleParticipantDisconnected = (participant: RemoteParticipant) => {
+      participant.audioTrackPublications.forEach((pub) => {
+        if (pub.trackSid) detachVoiceNode(pub.trackSid)
+      })
       if (remotePlayersMap.delete(participant.identity)) {
         notifyRosterListeners()
       }
     }
 
+    const onUserGesture = () => {
+      resumeVoiceAudioContext()
+      applyAllRemoteVoiceVolumes()
+    }
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        resumeVoiceAudioContext()
+        applyAllRemoteVoiceVolumes()
+      }
+    }
+
     room.on(RoomEvent.DataReceived, handleDataReceived)
     room.on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
+    room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed)
+    room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed)
+    room.on(RoomEvent.TrackMuted, handleTrackMuted)
+    room.on(RoomEvent.TrackUnmuted, handleTrackUnmuted)
+
+    window.addEventListener('pointerdown', onUserGesture, { passive: true })
+    window.addEventListener('touchstart', onUserGesture, { passive: true })
+    window.addEventListener('click', onUserGesture, { passive: true })
+    window.addEventListener('keydown', onUserGesture)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
+    // Immediately react when user adjusts voice volume/mute in Settings
+    const unsubSettings = subscribeAppSettings(() => {
+      applyAllRemoteVoiceVolumes()
+    })
+
+    // Attach any already-subscribed remote audio tracks on room mount
+    applyAllRemoteVoiceVolumes()
 
     const timerId = window.setInterval(() => {
       const now = Date.now()
@@ -628,6 +918,7 @@ export function usePlayerSync() {
       const occupiedAt = occupiedSlotId ? (localPlayerState.occupiedAt ?? now) : null
       const isHoldingRod = Boolean(localPlayerState.isHoldingRod)
       const isFishing = Boolean(localPlayerState.isFishing)
+      const heldItemId = localPlayerState.heldItemId ?? null
       const changed =
         Math.abs(dx) > 0.015 ||
         Math.abs(dy) > 0.015 ||
@@ -640,7 +931,8 @@ export function usePlayerSync() {
         occupiedSlotId !== lastSentSlotId ||
         occupiedAt !== lastSentOccupiedAt ||
         isHoldingRod !== lastSentHoldingRod ||
-        isFishing !== lastSentFishing
+        isFishing !== lastSentFishing ||
+        heldItemId !== lastSentHeldItemId
 
       if (changed || now - lastSentAt > HEARTBEAT_MS) {
         const packet: PositionPacket = {
@@ -659,6 +951,7 @@ export function usePlayerSync() {
           occupiedAt,
           isHoldingRod,
           isFishing,
+          heldItemId,
         }
         const bytes = encoder.encode(JSON.stringify(packet))
         room.localParticipant.publishData(bytes, { reliable: false }).catch(() => {})
@@ -675,34 +968,32 @@ export function usePlayerSync() {
         lastSentOccupiedAt = occupiedAt
         lastSentHoldingRod = isHoldingRod
         lastSentFishing = isFishing
+        lastSentHeldItemId = heldItemId
         lastSentAt = now
       }
 
-      // Apply proximity voice volume to every remote participant's audio track
-      room.remoteParticipants.forEach((participant) => {
-        const state = remotePlayersMap.get(participant.identity)
-        if (!state) return
-
-        const rx = state.x - localPlayerState.x
-        const ry = state.y - localPlayerState.y
-        const rz = state.z - localPlayerState.z
-        const dist = Math.sqrt(rx * rx + ry * ry + rz * rz)
-        const volume = calcProximityVolume(dist) * getEffectiveVoiceVolume()
-
-        participant.audioTrackPublications.forEach((pub) => {
-          if (pub.track && pub.track.kind === Track.Kind.Audio && pub.track instanceof RemoteAudioTrack) {
-            pub.track.setVolume(volume)
-          }
-        })
-      })
+      // Apply proximity + Settings voice volume to every remote participant's audio track via Web Audio GainNode
+      applyAllRemoteVoiceVolumes()
     }, SYNC_INTERVAL_MS)
 
     return () => {
       sendChatFn = null
       sendBoardGameFn = null
+      sendGiftGiveFn = null
+      unsubSettings()
       window.clearInterval(timerId)
+      window.removeEventListener('pointerdown', onUserGesture)
+      window.removeEventListener('touchstart', onUserGesture)
+      window.removeEventListener('click', onUserGesture)
+      window.removeEventListener('keydown', onUserGesture)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       room.off(RoomEvent.DataReceived, handleDataReceived)
       room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
+      room.off(RoomEvent.TrackSubscribed, handleTrackSubscribed)
+      room.off(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed)
+      room.off(RoomEvent.TrackMuted, handleTrackMuted)
+      room.off(RoomEvent.TrackUnmuted, handleTrackUnmuted)
+      detachAllVoiceNodes()
       if (remotePlayersMap.size > 0) {
         remotePlayersMap.clear()
         notifyRosterListeners()

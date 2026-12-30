@@ -10,6 +10,7 @@ import {
   setFishShopOpen,
   setInventoryOpen,
   subscribeEconomy,
+  toggleHoldGift,
   toggleHoldRod,
   type EconomyState,
 } from '../hooks/useGameEconomy'
@@ -347,6 +348,8 @@ export function InventoryModal() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {eco.inventory.map((item) => {
+              const isGift = item.category === 'gift'
+              const isHeld = isGift && eco.heldItemId === item.id
               const meta = RARITY_META[item.rarity]
               return (
                 <div
@@ -354,8 +357,8 @@ export function InventoryModal() {
                   style={{
                     padding: '9px 12px',
                     borderRadius: 12,
-                    background: '#ffffff',
-                    border: `1.5px solid ${meta.border}`,
+                    background: isHeld ? '#fdf2f8' : '#ffffff',
+                    border: `1.5px solid ${isGift ? '#f472b6' : meta.border}`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -373,19 +376,44 @@ export function InventoryModal() {
                             fontWeight: 800,
                             padding: '1px 6px',
                             borderRadius: 999,
-                            background: meta.bg,
-                            color: meta.color,
+                            background: isGift ? '#fce7f3' : meta.bg,
+                            color: isGift ? '#be185d' : meta.color,
                           }}
                         >
-                          {meta.label}
+                          {isGift ? 'ของขวัญ' : meta.label}
                         </span>
                       </div>
                       <div style={{ fontSize: 11.5, color: '#6b7280' }}>
-                        จำนวน x{item.quantity} • ราคาตัวละ{' '}
-                        <strong style={{ color: '#059669' }}>{item.price} ฿</strong>
+                        จำนวน x{item.quantity}
+                        {!isGift && (
+                          <>
+                            {' '}• ราคาตัวละ{' '}
+                            <strong style={{ color: '#059669' }}>{item.price} ฿</strong>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
+
+                  {isGift && (
+                    <button
+                      type="button"
+                      onClick={() => toggleHoldGift(item.id)}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: 999,
+                        border: '1px solid #ec4899',
+                        background: isHeld ? '#ec4899' : '#ffffff',
+                        color: isHeld ? '#ffffff' : '#be185d',
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {isHeld ? 'เก็บ' : 'ถือ'}
+                    </button>
+                  )}
                 </div>
               )
             })}
@@ -402,7 +430,8 @@ export function FishShopModal() {
 
   if (!eco.fishShopOpen) return null
 
-  const totalValue = eco.inventory.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const fishItems = eco.inventory.filter((item) => item.category !== 'gift')
+  const totalValue = fishItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
 
   const handleSellOne = (itemId: string, name: string) => {
     const earned = sellInventoryItem(itemId, 1)
@@ -509,7 +538,7 @@ export function FishShopModal() {
           </div>
         )}
 
-        {eco.inventory.length === 0 ? (
+        {fishItems.length === 0 ? (
           <div
             style={{
               padding: '28px 16px',
@@ -526,7 +555,7 @@ export function FishShopModal() {
         ) : (
           <>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
-              {eco.inventory.map((item) => {
+              {fishItems.map((item) => {
                 const meta = RARITY_META[item.rarity]
                 return (
                   <div

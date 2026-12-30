@@ -18,8 +18,23 @@ const TIME_OPTIONS: Array<{ id: TimeOfDay; label: string; icon: typeof Sun }> = 
   { id: 'night', label: 'กลางคืน', icon: Moon },
 ]
 
+interface WebAudioChain {
+  ctx: AudioContext
+  source: MediaElementAudioSourceNode
+  gain: GainNode
+}
+
+// Guard so createMediaElementSource is called at most once per HTMLAudioElement
+const audioChainMap = new WeakMap<HTMLAudioElement, WebAudioChain>()
+
+function calcPerceptualGain(volume: number, muted: boolean): number {
+  if (muted || volume <= 0) return 0
+  return Math.pow(Math.min(1, Math.max(0, volume)), 1.5) * 0.5
+}
+
 /**
- * Headless Lo-fi audio controller wired to appSettings (preserves localStorage kukps_bgm_volume).
+ * Headless Lo-fi audio controller using Web Audio API GainNode streaming
+ * so iOS/iPadOS Safari respects volume sliders (HTMLMediaElement.volume is read-only on iOS).
  */
 export function BgmAudioController() {
   const settings = useAppSettings()
@@ -31,30 +46,101 @@ export function BgmAudioController() {
   mutedRef.current = settings.musicMuted
   volRef.current = settings.musicVolume
 
+  const ensureWebAudio = (audio: HTMLAudioElement): WebAudioChain | null => {
+    const existing = audioChainMap.get(audio)
+    if (existing) return existing
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return null
+      const ctx = new AudioCtx()
+      const source = ctx.createMediaElementSource(audio)
+      const gain = ctx.createGain()
+      gain.gain.value = calcPerceptualGain(volRef.current, mutedRef.current)
+      source.connect(gain)
+      gain.connect(ctx.destination)
+      const chain: WebAudioChain = { ctx, source, gain }
+      audioChainMap.set(audio, chain)
+      return chain
+    } catch {
+      return null
+    }
+  }
+
+  const applyVolume = (audio: HTMLAudioElement, volume: number, muted: boolean, immediate = false) => {
+    const targetGain = calcPerceptualGain(volume, muted)
+    const chain = audioChainMap.get(audio)
+    if (chain) {
+      audio.volume = 1
+      audio.muted = muted || volume <= 0
+      if (immediate) {
+        chain.gain.gain.value = targetGain
+      } else {
+        chain.gain.gain.setTargetAtTime(targetGain, chain.ctx.currentTime, 0.03)
+      }
+    } else {
+      // Fallback when Web Audio API is unavailable
+      audio.volume = targetGain
+      audio.muted = muted || volume <= 0
+    }
+  }
+
   useEffect(() => {
     const audio = new Audio('/lofi.mp3')
     audio.loop = true
     audio.preload = 'none'
-    audio.volume = volRef.current
-    audio.muted = mutedRef.current
+    audio.crossOrigin = 'anonymous'
+    audio.volume = 1
+    audio.muted = mutedRef.current || volRef.current <= 0
     audioRef.current = audio
 
-    const tryStart = () => {
-      if (startedRef.current || mutedRef.current || volRef.current <= 0) return
-      audio
-        .play()
-        .then(() => {
-          startedRef.current = true
-        })
-        .catch(() => {})
+    const resumeAndPlay = () => {
+      const chain = ensureWebAudio(audio)
+      if (chain) {
+        applyVolume(audio, volRef.current, mutedRef.current, true)
+        const state = chain.ctx.state as string
+        if (state === 'suspended' || state === 'interrupted') {
+          chain.ctx.resume().catch(() => {})
+        }
+      } else {
+        applyVolume(audio, volRef.current, mutedRef.current, true)
+      }
+
+      if (mutedRef.current || volRef.current <= 0) return
+      if (!startedRef.current || audio.paused) {
+        audio
+          .play()
+          .then(() => {
+            startedRef.current = true
+          })
+          .catch(() => {})
+      }
     }
 
-    window.addEventListener('pointerdown', tryStart, { passive: true })
-    window.addEventListener('keydown', tryStart)
+    const onVisibility = () => {
+      if (document.hidden) return
+      const chain = audioChainMap.get(audio)
+      if (chain) {
+        const state = chain.ctx.state as string
+        if (state === 'suspended' || state === 'interrupted') {
+          chain.ctx.resume().catch(() => {})
+        }
+      }
+    }
+
+    window.addEventListener('pointerdown', resumeAndPlay, { passive: true })
+    window.addEventListener('touchstart', resumeAndPlay, { passive: true })
+    window.addEventListener('click', resumeAndPlay, { passive: true })
+    window.addEventListener('keydown', resumeAndPlay)
+    document.addEventListener('visibilitychange', onVisibility)
 
     return () => {
-      window.removeEventListener('pointerdown', tryStart)
-      window.removeEventListener('keydown', tryStart)
+      window.removeEventListener('pointerdown', resumeAndPlay)
+      window.removeEventListener('touchstart', resumeAndPlay)
+      window.removeEventListener('click', resumeAndPlay)
+      window.removeEventListener('keydown', resumeAndPlay)
+      document.removeEventListener('visibilitychange', onVisibility)
       audio.pause()
       audio.src = ''
       audioRef.current = null
@@ -64,11 +150,17 @@ export function BgmAudioController() {
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
-    audio.volume = settings.musicVolume
-    audio.muted = settings.musicMuted
+    const chain = audioChainMap.get(audio)
+    if (chain) {
+      const state = chain.ctx.state as string
+      if ((state === 'suspended' || state === 'interrupted') && !settings.musicMuted && settings.musicVolume > 0) {
+        chain.ctx.resume().catch(() => {})
+      }
+    }
+    applyVolume(audio, settings.musicVolume, settings.musicMuted, false)
     if (settings.musicMuted || settings.musicVolume <= 0) {
       audio.pause()
-    } else {
+    } else if (startedRef.current || audio.paused) {
       audio
         .play()
         .then(() => {

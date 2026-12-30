@@ -11,6 +11,121 @@ interface AvatarMeshProps {
   rightArmRef: RefObject<THREE.Group | null>
   isHoldingRod?: boolean
   isFishing?: boolean
+  heldItemId?: string | null
+}
+
+function HeldGiftMesh({ itemId }: { itemId: string }) {
+  if (itemId === 'red_rose') {
+    return (
+      <group position={[0.02, -0.5, 0.14]} rotation={[0.55, 0, -0.06]}>
+        <mesh position={[0, 0.18, 0]} castShadow>
+          <cylinderGeometry args={[0.018, 0.02, 0.44, 5]} />
+          <meshStandardMaterial color="#15803d" roughness={0.85} flatShading />
+        </mesh>
+        <mesh position={[0.06, 0.2, 0]} rotation={[0, 0, -0.6]}>
+          <boxGeometry args={[0.1, 0.04, 0.06]} />
+          <meshStandardMaterial color="#22c55e" roughness={0.85} flatShading />
+        </mesh>
+        <mesh position={[0, 0.44, 0]} castShadow>
+          <dodecahedronGeometry args={[0.11, 0]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.55} flatShading />
+        </mesh>
+      </group>
+    )
+  }
+
+  if (itemId === 'sunflower') {
+    return (
+      <group position={[0.02, -0.5, 0.14]} rotation={[0.55, 0, -0.06]}>
+        <mesh position={[0, 0.2, 0]} castShadow>
+          <cylinderGeometry args={[0.02, 0.022, 0.48, 5]} />
+          <meshStandardMaterial color="#15803d" roughness={0.85} flatShading />
+        </mesh>
+        <mesh position={[0, 0.46, 0.02]} rotation={[0.3, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.15, 0.15, 0.04, 8]} />
+          <meshStandardMaterial color="#facc15" roughness={0.6} flatShading />
+        </mesh>
+        <mesh position={[0, 0.47, 0.04]} rotation={[0.3, 0, 0]}>
+          <cylinderGeometry args={[0.08, 0.08, 0.05, 7]} />
+          <meshStandardMaterial color="#5c3a21" roughness={0.9} flatShading />
+        </mesh>
+      </group>
+    )
+  }
+
+  if (itemId === 'flower_bouquet') {
+    return (
+      <group position={[0.02, -0.5, 0.15]} rotation={[0.5, 0, -0.08]}>
+        <mesh position={[0, 0.14, 0]} castShadow>
+          <coneGeometry args={[0.17, 0.36, 6]} />
+          <meshStandardMaterial color="#fef3c7" roughness={0.88} flatShading />
+        </mesh>
+        <mesh position={[0, 0.14, 0]}>
+          <torusGeometry args={[0.09, 0.02, 5, 10]} />
+          <meshStandardMaterial color="#ec4899" roughness={0.6} />
+        </mesh>
+        <mesh position={[0, 0.36, 0]} castShadow>
+          <dodecahedronGeometry args={[0.1, 0]} />
+          <meshStandardMaterial color="#ef4444" roughness={0.65} flatShading />
+        </mesh>
+        <mesh position={[-0.1, 0.33, 0.05]} castShadow>
+          <dodecahedronGeometry args={[0.09, 0]} />
+          <meshStandardMaterial color="#f472b6" roughness={0.65} flatShading />
+        </mesh>
+        <mesh position={[0.1, 0.33, 0.04]} castShadow>
+          <dodecahedronGeometry args={[0.09, 0]} />
+          <meshStandardMaterial color="#facc15" roughness={0.65} flatShading />
+        </mesh>
+        <mesh position={[0, 0.32, -0.09]} castShadow>
+          <dodecahedronGeometry args={[0.085, 0]} />
+          <meshStandardMaterial color="#a78bfa" roughness={0.65} flatShading />
+        </mesh>
+      </group>
+    )
+  }
+
+  // Teddy bear (brown or pink)
+  const isPink = itemId === 'teddy_pink'
+  const fur = isPink ? '#f9a8d4' : '#a16236'
+  const belly = isPink ? '#fff5f7' : '#e5c199'
+  const bow = isPink ? '#db2777' : '#dc2626'
+  return (
+    <group position={[0.02, -0.48, 0.18]} rotation={[0.35, 0, -0.06]}>
+      {/* Body */}
+      <mesh position={[0, 0.14, 0]} castShadow>
+        <dodecahedronGeometry args={[0.15, 0]} />
+        <meshStandardMaterial color={fur} roughness={0.9} flatShading />
+      </mesh>
+      <mesh position={[0, 0.13, 0.11]}>
+        <sphereGeometry args={[0.08, 6, 6]} />
+        <meshStandardMaterial color={belly} roughness={0.9} />
+      </mesh>
+      {/* Bow tie */}
+      <mesh position={[0, 0.25, 0.1]}>
+        <boxGeometry args={[0.1, 0.045, 0.04]} />
+        <meshStandardMaterial color={bow} roughness={0.6} />
+      </mesh>
+      {/* Head */}
+      <mesh position={[0, 0.33, 0]} castShadow>
+        <dodecahedronGeometry args={[0.125, 0]} />
+        <meshStandardMaterial color={fur} roughness={0.9} flatShading />
+      </mesh>
+      {/* Ears */}
+      <mesh position={[-0.09, 0.43, 0]}>
+        <sphereGeometry args={[0.048, 6, 6]} />
+        <meshStandardMaterial color={fur} roughness={0.9} />
+      </mesh>
+      <mesh position={[0.09, 0.43, 0]}>
+        <sphereGeometry args={[0.048, 6, 6]} />
+        <meshStandardMaterial color={fur} roughness={0.9} />
+      </mesh>
+      {/* Snout */}
+      <mesh position={[0, 0.3, 0.11]}>
+        <sphereGeometry args={[0.045, 6, 6]} />
+        <meshStandardMaterial color={belly} roughness={0.9} />
+      </mesh>
+    </group>
+  )
 }
 
 export default function AvatarMesh({
@@ -22,6 +137,7 @@ export default function AvatarMesh({
   rightArmRef,
   isHoldingRod = false,
   isFishing = false,
+  heldItemId = null,
 }: AvatarMeshProps) {
   const shirtStyle = avatar.shirtStyle ?? DEFAULT_AVATAR.shirtStyle
   const bottomStyle = avatar.bottomStyle ?? DEFAULT_AVATAR.bottomStyle
@@ -258,6 +374,7 @@ export default function AvatarMesh({
             </mesh>
           </group>
         )}
+        {!isHoldingRod && heldItemId && <HeldGiftMesh itemId={heldItemId} />}
       </group>
 
       {/* Head */}

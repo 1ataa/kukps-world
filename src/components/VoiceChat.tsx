@@ -8,6 +8,13 @@ import {
 import { Mic, MicOff, RefreshCw } from 'lucide-react'
 import { PlayerSyncBridge, setLocalName } from '../hooks/usePlayerSync'
 
+const SUPPORTS_WEB_AUDIO =
+  typeof window !== 'undefined' &&
+  Boolean(
+    window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext,
+  )
+
 const ROOM_NAME = 'kukps-main'
 const LIVEKIT_URL = import.meta.env.VITE_LIVEKIT_URL?.trim() ?? ''
 const TOKEN_URL = import.meta.env.VITE_LIVEKIT_TOKEN_URL?.trim() ?? ''
@@ -221,7 +228,9 @@ function VoiceChat() {
             }}
             style={{ display: 'contents' }}
           >
-            <RoomAudioRenderer />
+            {/* Keep RoomAudioRenderer muted when Web Audio GainNode handles playback,
+                so WebKit keeps pulling WebRTC streams without double unattenuated audio */}
+            <RoomAudioRenderer muted={SUPPORTS_WEB_AUDIO} />
             <AudioUnlockBridge />
             <PlayerSyncBridge />
             <MicToggleButton />

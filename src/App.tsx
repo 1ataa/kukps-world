@@ -28,6 +28,12 @@ import {
   MoneyBadge,
 } from './components/EconomyHud'
 import ChristmasCabinZone, { isBlockedByChristmasZone } from './components/ChristmasCabinZone'
+import {
+  GiftInteractionHud,
+  GiftShopModal,
+  GiftShopScene,
+  isBlockedByGiftShop,
+} from './components/GiftShop'
 import SkyAtmosphere from './components/SkyAtmosphere'
 import Fireflies from './components/Fireflies'
 import {
@@ -760,6 +766,7 @@ function PlayerCharacter() {
   const [avatar, setAvatar] = useState<AvatarConfig>(localPlayerState.avatar)
   const [isHoldingRod, setIsHoldingRod] = useState(Boolean(localPlayerState.isHoldingRod))
   const [isFishing, setIsFishing] = useState(Boolean(localPlayerState.isFishing))
+  const [heldItemId, setHeldItemId] = useState<string | null>(localPlayerState.heldItemId ?? null)
   const [bubbleText, setBubbleText] = useState('')
   const [htmlReady, setHtmlReady] = useState(false)
 
@@ -776,6 +783,7 @@ function PlayerCharacter() {
       setAvatar(localPlayerState.avatar)
       setIsHoldingRod(Boolean(localPlayerState.isHoldingRod))
       setIsFishing(Boolean(localPlayerState.isFishing))
+      setHeldItemId(localPlayerState.heldItemId ?? null)
       const { chatText, chatTimestamp } = localPlayerState
       if (chatText && Date.now() - chatTimestamp < 5000) {
         setBubbleText(chatText)
@@ -1011,12 +1019,14 @@ function PlayerCharacter() {
       const inPondZ = Math.abs(nextZ) < POND_HALF_D + pondPad
 
       if (!(inPondX && inPondZ)) {
-        if (!isBlockedByChristmasZone(nextX, nextZ)) {
+        const blocked = (x: number, z: number) =>
+          isBlockedByChristmasZone(x, z) || isBlockedByGiftShop(x, z)
+        if (!blocked(nextX, nextZ)) {
           player.position.x = nextX
           player.position.z = nextZ
-        } else if (!isBlockedByChristmasZone(nextX, player.position.z)) {
+        } else if (!blocked(nextX, player.position.z)) {
           player.position.x = nextX
-        } else if (!isBlockedByChristmasZone(player.position.x, nextZ)) {
+        } else if (!blocked(player.position.x, nextZ)) {
           player.position.z = nextZ
         }
       } else {
@@ -1096,7 +1106,7 @@ function PlayerCharacter() {
     if (!isMoving && localPlayerState.isFishing) {
       rightArmX = -0.82 + Math.sin(t * 2.5) * 0.04
       rightArmZ = -0.06
-    } else if (!isMoving && localPlayerState.isHoldingRod && emote === 'idle') {
+    } else if (!isMoving && (localPlayerState.isHoldingRod || localPlayerState.heldItemId) && emote === 'idle') {
       rightArmX = -0.35
     }
 
@@ -1154,6 +1164,7 @@ function PlayerCharacter() {
         rightArmRef={rightArmRef}
         isHoldingRod={isHoldingRod}
         isFishing={isFishing}
+        heldItemId={heldItemId}
       />
 
       {/* Name Tag */}
@@ -1255,6 +1266,7 @@ function SceneContent() {
       <ParkElephants />
       <FishingRodStand />
       <FishShopStall />
+      <GiftShopScene />
       <PondFishingSystem />
       <ChristmasCabinZone />
       <PlayerCharacter />
@@ -1357,8 +1369,12 @@ export default function App() {
           <NoticeBoardModal />
           <InventoryModal />
           <FishShopModal />
+          <GiftShopModal />
         </>
       )}
+
+      {/* Keep GiftInteractionHud mounted so incoming gifts are always received even in Photo Mode */}
+      <GiftInteractionHud />
 
       {/* Keep VoiceChat mounted so LiveKit stays connected during Photo Mode; hidden via CSS */}
       <VoiceChat />

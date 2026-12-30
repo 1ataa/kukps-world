@@ -1,6 +1,7 @@
 // Shared economy, fishing & inventory store persisted in localStorage
 
 export type FishRarity = 'common' | 'uncommon' | 'rare' | 'legendary' | 'trash'
+export type ItemCategory = 'fish' | 'gift'
 
 export interface FishDef {
   id: string
@@ -12,6 +13,26 @@ export interface FishDef {
   maxWeight: number
 }
 
+export interface GiftDef {
+  id: string
+  name: string
+  icon: string
+  price: number
+  description: string
+}
+
+export const GIFT_CATALOG: GiftDef[] = [
+  { id: 'red_rose', name: 'ดอกกุหลาบแดง', icon: '🌹', price: 100, description: 'กุหลาบแดงสดแทนใจ' },
+  { id: 'sunflower', name: 'ดอกทานตะวัน', icon: '🌻', price: 120, description: 'สดใสอบอุ่นเหมือนแดดยามเช้า' },
+  { id: 'teddy_brown', name: 'ตุ๊กตาหมีน้ำตาล', icon: '🧸', price: 150, description: 'น้องหมีขนนุ่มน่ากอด' },
+  { id: 'flower_bouquet', name: 'ช่อดอกไม้รวม', icon: '💐', price: 180, description: 'ช่อดอกไม้หลากสีสุดพิเศษ' },
+  { id: 'teddy_pink', name: 'ตุ๊กตาหมีชมพู', icon: '🎀', price: 200, description: 'น้องหมีสีชมพูพาสเทลสุดน่ารัก' },
+]
+
+export function getGiftDef(id: string): GiftDef | undefined {
+  return GIFT_CATALOG.find((g) => g.id === id)
+}
+
 export interface InventoryItem {
   id: string
   name: string
@@ -20,6 +41,7 @@ export interface InventoryItem {
   price: number
   quantity: number
   lastWeight?: number
+  category?: ItemCategory
 }
 
 export interface CatchResult {
@@ -33,6 +55,7 @@ export const MONEY_STORAGE_KEY = 'kukps_money'
 export const INVENTORY_STORAGE_KEY = 'kukps_inventory'
 export const ROD_STORAGE_KEY = 'kukps_has_rod'
 export const HOLD_ROD_STORAGE_KEY = 'kukps_hold_rod'
+export const HELD_ITEM_STORAGE_KEY = 'kukps_held_item'
 export const DEFAULT_MONEY = 100
 
 export const RARITY_META: Record<FishRarity, { label: string; color: string; bg: string; border: string }> = {
@@ -145,25 +168,45 @@ function writeStorage(key: string, value: string) {
   }
 }
 
+function readHeldItem(inventory: InventoryItem[]): string | null {
+  try {
+    const raw = window.localStorage.getItem(HELD_ITEM_STORAGE_KEY)
+    if (!raw) return null
+    if (inventory.some((i) => i.id === raw && i.quantity > 0)) return raw
+    return null
+  } catch {
+    return null
+  }
+}
+
 export interface EconomyState {
   money: number
   inventory: InventoryItem[]
   hasFishingRod: boolean
   isHoldingRod: boolean
+  heldItemId: string | null
   inventoryOpen: boolean
   fishShopOpen: boolean
+  giftShopOpen: boolean
   lastCatch: CatchResult | null
+  giftNotice: string | null
   fishingStatus: 'idle' | 'casting'
 }
 
+const initialInventory = readInventory()
+const initialHeldItem = readHeldItem(initialInventory)
+
 export const economyState: EconomyState = {
   money: readMoney(),
-  inventory: readInventory(),
+  inventory: initialInventory,
   hasFishingRod: readBool(ROD_STORAGE_KEY),
-  isHoldingRod: readBool(HOLD_ROD_STORAGE_KEY),
+  isHoldingRod: initialHeldItem ? false : readBool(HOLD_ROD_STORAGE_KEY),
+  heldItemId: initialHeldItem,
   inventoryOpen: false,
   fishShopOpen: false,
+  giftShopOpen: false,
   lastCatch: null,
+  giftNotice: null,
   fishingStatus: 'idle',
 }
 
@@ -191,28 +234,164 @@ export function setMoney(next: number) {
 export function pickupFishingRod() {
   economyState.hasFishingRod = true
   economyState.isHoldingRod = true
+  economyState.heldItemId = null
   writeStorage(ROD_STORAGE_KEY, 'true')
   writeStorage(HOLD_ROD_STORAGE_KEY, 'true')
+  writeStorage(HELD_ITEM_STORAGE_KEY, '')
   notify()
 }
 
 export function toggleHoldRod() {
   if (!economyState.hasFishingRod) return
   economyState.isHoldingRod = !economyState.isHoldingRod
+  if (economyState.isHoldingRod) {
+    economyState.heldItemId = null
+    writeStorage(HELD_ITEM_STORAGE_KEY, '')
+  }
   writeStorage(HOLD_ROD_STORAGE_KEY, economyState.isHoldingRod ? 'true' : 'false')
+  notify()
+}
+
+export function toggleHoldGift(itemId: string) {
+  const owned = economyState.inventory.find((i) => i.id === itemId && i.quantity > 0)
+  if (!owned) return
+  if (economyState.heldItemId === itemId) {
+    economyState.heldItemId = null
+    writeStorage(HELD_ITEM_STORAGE_KEY, '')
+  } else {
+    economyState.heldItemId = itemId
+    economyState.isHoldingRod = false
+    writeStorage(HOLD_ROD_STORAGE_KEY, 'false')
+    writeStorage(HELD_ITEM_STORAGE_KEY, itemId)
+  }
   notify()
 }
 
 export function setInventoryOpen(open: boolean) {
   economyState.inventoryOpen = open
-  if (open) economyState.fishShopOpen = false
+  if (open) {
+    economyState.fishShopOpen = false
+    economyState.giftShopOpen = false
+  }
   notify()
 }
 
 export function setFishShopOpen(open: boolean) {
   economyState.fishShopOpen = open
-  if (open) economyState.inventoryOpen = false
+  if (open) {
+    economyState.inventoryOpen = false
+    economyState.giftShopOpen = false
+  }
   notify()
+}
+
+export function setGiftShopOpen(open: boolean) {
+  economyState.giftShopOpen = open
+  if (open) {
+    economyState.inventoryOpen = false
+    economyState.fishShopOpen = false
+  }
+  notify()
+}
+
+let giftNoticeTimer: number | null = null
+export function showGiftNotice(text: string) {
+  economyState.giftNotice = text
+  notify()
+  if (giftNoticeTimer !== null) window.clearTimeout(giftNoticeTimer)
+  giftNoticeTimer = window.setTimeout(() => {
+    economyState.giftNotice = null
+    giftNoticeTimer = null
+    notify()
+  }, 3400)
+}
+
+export function clearGiftNotice() {
+  if (!economyState.giftNotice) return
+  economyState.giftNotice = null
+  notify()
+}
+
+export function buyGiftItem(giftId: string): { ok: boolean; message: string } {
+  const gift = getGiftDef(giftId)
+  if (!gift) return { ok: false, message: 'ไม่พบสินค้านี้' }
+  if (economyState.money < gift.price) {
+    return { ok: false, message: 'เงินไม่พอ ลองไปตกปลาขายก่อนนะ!' }
+  }
+  const existing = economyState.inventory.find((i) => i.id === gift.id)
+  if (!existing && economyState.inventory.length >= INVENTORY_MAX_SLOTS) {
+    return { ok: false, message: 'กระเป๋าเต็มแล้ว (20/20 ช่อง)' }
+  }
+
+  economyState.money -= gift.price
+  if (existing) {
+    existing.quantity += 1
+    existing.category = 'gift'
+  } else {
+    economyState.inventory = [
+      ...economyState.inventory,
+      {
+        id: gift.id,
+        name: gift.name,
+        icon: gift.icon,
+        rarity: 'uncommon',
+        price: gift.price,
+        quantity: 1,
+        category: 'gift',
+      },
+    ]
+  }
+  writeStorage(MONEY_STORAGE_KEY, String(economyState.money))
+  writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(economyState.inventory))
+  notify()
+  return { ok: true, message: `ซื้อ ${gift.name} เรียบร้อย! (-${gift.price} ฿)` }
+}
+
+export function consumeGiftForGiving(itemId: string): boolean {
+  const idx = economyState.inventory.findIndex((i) => i.id === itemId && i.quantity > 0)
+  if (idx === -1) return false
+  const next = [...economyState.inventory]
+  if (next[idx].quantity <= 1) {
+    next.splice(idx, 1)
+  } else {
+    next[idx] = { ...next[idx], quantity: next[idx].quantity - 1 }
+  }
+  economyState.inventory = next
+  economyState.heldItemId = null
+  writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(next))
+  writeStorage(HELD_ITEM_STORAGE_KEY, '')
+  notify()
+  return true
+}
+
+export function receiveGiftItem(itemId: string, itemName: string, fromName: string) {
+  const gift = getGiftDef(itemId)
+  const existing = economyState.inventory.find((i) => i.id === itemId)
+  if (existing) {
+    existing.quantity += 1
+    existing.category = 'gift'
+  } else {
+    // Allow appending even if at 20 slots so gifts from other players are never lost
+    economyState.inventory = [
+      ...economyState.inventory,
+      {
+        id: itemId,
+        name: gift?.name ?? itemName,
+        icon: gift?.icon ?? '🎁',
+        rarity: 'uncommon',
+        price: gift?.price ?? 100,
+        quantity: 1,
+        category: 'gift',
+      },
+    ]
+  }
+  // Equip the received gift immediately and put away fishing rod
+  economyState.heldItemId = itemId
+  economyState.isHoldingRod = false
+  writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(economyState.inventory))
+  writeStorage(HOLD_ROD_STORAGE_KEY, 'false')
+  writeStorage(HELD_ITEM_STORAGE_KEY, itemId)
+  showGiftNotice(`🎁 ${fromName} มอบ ${gift?.name ?? itemName} ให้คุณ!`)
 }
 
 export function setFishingStatus(status: 'idle' | 'casting') {
@@ -278,13 +457,18 @@ export function sellInventoryItem(itemId: string, sellQty = 1): number {
 
 export function sellAllFish(): number {
   let total = 0
+  const remaining: InventoryItem[] = []
   for (const item of economyState.inventory) {
-    total += item.price * item.quantity
+    if (item.category === 'gift') {
+      remaining.push(item)
+    } else {
+      total += item.price * item.quantity
+    }
   }
   if (total <= 0) return 0
-  economyState.inventory = []
+  economyState.inventory = remaining
   economyState.money = Math.max(0, economyState.money + total)
-  writeStorage(INVENTORY_STORAGE_KEY, '[]')
+  writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(remaining))
   writeStorage(MONEY_STORAGE_KEY, String(economyState.money))
   notify()
   return total

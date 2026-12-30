@@ -38,6 +38,9 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const [fishing, setFishing] = useState(
     () => Boolean(remotePlayersMap.get(identity)?.isFishing),
   )
+  const [heldItemId, setHeldItemId] = useState<string | null>(
+    () => remotePlayersMap.get(identity)?.heldItemId ?? null,
+  )
   const [bubbleText, setBubbleText] = useState<string>('')
 
   const targetPos = useMemo(() => new THREE.Vector3(), [])
@@ -51,6 +54,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       setAvatar(data.avatar ?? { ...DEFAULT_AVATAR })
       setHoldingRod(Boolean(data.isHoldingRod))
       setFishing(Boolean(data.isFishing))
+      setHeldItemId(data.heldItemId ?? null)
       if (data.chatText && Date.now() - data.chatTimestamp < CHAT_VISIBLE_MS) {
         setBubbleText(data.chatText)
         if (timer !== null) window.clearTimeout(timer)
@@ -123,11 +127,12 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
 
     if (data.isFishing !== fishing) setFishing(Boolean(data.isFishing))
     if (data.isHoldingRod !== holdingRod) setHoldingRod(Boolean(data.isHoldingRod))
+    if ((data.heldItemId ?? null) !== heldItemId) setHeldItemId(data.heldItemId ?? null)
 
     if (!data.isMoving && data.isFishing) {
       rightArmX = -0.82 + Math.sin(t * 2.5) * 0.04
       rightArmZ = -0.06
-    } else if (!data.isMoving && data.isHoldingRod && emote === 'idle') {
+    } else if (!data.isMoving && (data.isHoldingRod || data.heldItemId) && emote === 'idle') {
       rightArmX = -0.35
     }
 
@@ -160,6 +165,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         rightArmRef={rightArmRef}
         isHoldingRod={holdingRod}
         isFishing={fishing}
+        heldItemId={heldItemId}
       />
 
       {/* Name Tag */}
