@@ -9,6 +9,8 @@ interface AvatarMeshProps {
   rightLegRef: RefObject<THREE.Group | null>
   leftArmRef: RefObject<THREE.Group | null>
   rightArmRef: RefObject<THREE.Group | null>
+  isHoldingRod?: boolean
+  isFishing?: boolean
 }
 
 export default function AvatarMesh({
@@ -18,6 +20,8 @@ export default function AvatarMesh({
   rightLegRef,
   leftArmRef,
   rightArmRef,
+  isHoldingRod = false,
+  isFishing = false,
 }: AvatarMeshProps) {
   const shirtStyle = avatar.shirtStyle ?? DEFAULT_AVATAR.shirtStyle
   const bottomStyle = avatar.bottomStyle ?? DEFAULT_AVATAR.bottomStyle
@@ -227,6 +231,33 @@ export default function AvatarMesh({
       </group>
       <group ref={rightArmRef} position={[0.5, 1.24, 0]}>
         {renderArm()}
+        {isHoldingRod && (
+          <group
+            position={[0.02, -0.5, 0.14]}
+            rotation={[isFishing ? 0.95 : 0.65, 0, -0.08]}
+          >
+            {/* Cork handle */}
+            <mesh position={[0, 0.08, 0.02]} castShadow>
+              <cylinderGeometry args={[0.032, 0.036, 0.34, 6]} />
+              <meshStandardMaterial color="#b07d4f" roughness={0.9} flatShading />
+            </mesh>
+            {/* Reel */}
+            <mesh position={[0, 0.24, 0.06]} castShadow>
+              <cylinderGeometry args={[0.055, 0.055, 0.07, 6]} />
+              <meshStandardMaterial color="#d1d5db" roughness={0.4} metalness={0.45} />
+            </mesh>
+            {/* Rod shaft */}
+            <mesh position={[0, 0.92, 0.02]} castShadow>
+              <cylinderGeometry args={[0.012, 0.028, 1.48, 5]} />
+              <meshStandardMaterial color="#059669" roughness={0.7} flatShading />
+            </mesh>
+            {/* Rod tip accent */}
+            <mesh position={[0, 1.66, 0.02]}>
+              <sphereGeometry args={[0.026, 6, 6]} />
+              <meshStandardMaterial color="#ef4444" roughness={0.4} />
+            </mesh>
+          </group>
+        )}
       </group>
 
       {/* Head */}

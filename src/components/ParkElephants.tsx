@@ -1,9 +1,22 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
+import {
+  activeRide,
+  clearLocalOccupancy,
+  isSlotOccupied,
+  localPlayerState,
+  setActiveRide,
+  setLocalEmote,
+  setLocalRidingId,
+  setPendingSeatTarget,
+  showOccupancyNotice,
+} from '../hooks/usePlayerSync'
 
 interface ElephantProps {
+  id: string
+  index: number
   position: [number, number, number]
   rotationY: number
   scale?: number
@@ -12,7 +25,15 @@ interface ElephantProps {
 
 const ANIM_DURATION = 1.8
 
-function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: ElephantProps) {
+function LowPolyElephant({
+  id,
+  index,
+  position,
+  rotationY,
+  scale = 1,
+  isBaby = false,
+}: ElephantProps) {
+  const rootRef = useRef<THREE.Group>(null)
   const trunkRef = useRef<THREE.Group>(null)
   const leftEarRef = useRef<THREE.Group>(null)
   const rightEarRef = useRef<THREE.Group>(null)
@@ -26,20 +47,94 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
   const innerEarColor = '#e9b9c8'
   const toeColor = '#e8e2d5'
 
+  const getMountPose = (t: number) => {
+    // Gentle living sway so the elephant feels alive while standing/ridden
+    const swayYaw = Math.sin(t * 0.45 + index * 2.1) * 0.1
+    const bobY = Math.sin(t * 1.4 + index * 1.3) * 0.035
+    const yaw = rotationY + swayYaw
+    const localZ = 0.08 * scale
+    const mountX = position[0] + Math.sin(yaw) * localZ
+    const mountZ = position[2] + Math.cos(yaw) * localZ
+    // Seated player drops by ~0.28 internally; position hips comfortably on top of the back
+    const mountY = position[1] + 1.84 * scale + bobY
+    return { x: mountX, y: mountY, z: mountZ, rotationY: yaw, bobY }
+  }
+
   const triggerReaction = () => {
     animTimerRef.current = ANIM_DURATION
     setEmoteText(isBaby ? '💗 ปู๊นๆ!' : '🐘 ปู๊นๆ! 💗')
     setEmoteKey((k) => k + 1)
   }
 
+  const handleClick = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation()
+
+    // If already riding this elephant, dismount cleanly beside it
+    if (localPlayerState.ridingId === id) {
+      const sideX = position[0] + Math.cos(rotationY) * (isBaby ? 1.35 : 1.75)
+      const sideZ = position[2] - Math.sin(rotationY) * (isBaby ? 1.35 : 1.75)
+      clearLocalOccupancy()
+      setLocalEmote('idle')
+      setPendingSeatTarget({ x: sideX, y: 0, z: sideZ, rotationY })
+      return
+    }
+
+    // Single occupancy: ignore mount if another player is already riding this elephant
+    if (isSlotOccupied(id)) {
+      showOccupancyNotice('มีคนนั่งอยู่')
+      return
+    }
+
+    triggerReaction()
+    clearLocalOccupancy()
+    setActiveRide({ kind: 'elephant', index, id })
+    setLocalRidingId(id)
+    const pose = getMountPose(performance.now() * 0.001)
+    setPendingSeatTarget({ x: pose.x, y: pose.y, z: pose.z, rotationY: pose.rotationY })
+    setLocalEmote('sit')
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (e.defaultPrevented) return
+      if (e.code === 'KeyE' && localPlayerState.ridingId === id) {
+        e.preventDefault()
+        const sideX = position[0] + Math.cos(rotationY) * (isBaby ? 1.35 : 1.75)
+        const sideZ = position[2] - Math.sin(rotationY) * (isBaby ? 1.35 : 1.75)
+        clearLocalOccupancy()
+        setLocalEmote('idle')
+        setPendingSeatTarget({ x: sideX, y: 0, z: sideZ, rotationY })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [id, isBaby, position, rotationY])
+
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05)
     const t = state.clock.elapsedTime
 
+    const pose = getMountPose(t)
+    if (rootRef.current) {
+      rootRef.current.rotation.y = pose.rotationY
+      rootRef.current.position.y = position[1] + pose.bobY
+    }
+
+    // Keep rider locked cleanly on the elephant's back while riding
+    if (
+      activeRide?.kind === 'elephant' &&
+      activeRide.id === id &&
+      localPlayerState.ridingId === id &&
+      localPlayerState.emote === 'sit'
+    ) {
+      setPendingSeatTarget({ x: pose.x, y: pose.y, z: pose.z, rotationY: pose.rotationY })
+    }
+
     if (animTimerRef.current > 0) {
       animTimerRef.current = Math.max(0, animTimerRef.current - dt)
       const progress = 1 - animTimerRef.current / ANIM_DURATION
-      // Raise trunk up and bounce playfully
       const lift = Math.sin(progress * Math.PI) * 1.15 + Math.sin(progress * Math.PI * 5) * 0.14
       const earFlap = Math.sin(progress * Math.PI * 7) * 0.36
 
@@ -58,9 +153,8 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
         setEmoteText(null)
       }
     } else {
-      // Gentle idle breathing / ear sway
-      const idleSway = Math.sin(t * 1.6 + (isBaby ? 1.5 : 0)) * 0.06
-      const idleEar = Math.sin(t * 1.1 + (isBaby ? 2.1 : 0)) * 0.05
+      const idleSway = Math.sin(t * 1.6 + (isBaby ? 1.5 : 0)) * 0.08
+      const idleEar = Math.sin(t * 1.1 + (isBaby ? 2.1 : 0)) * 0.06
       if (trunkRef.current) {
         trunkRef.current.rotation.x = THREE.MathUtils.lerp(trunkRef.current.rotation.x, idleSway, dt * 6)
       }
@@ -76,13 +170,11 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
 
   return (
     <group
+      ref={rootRef}
       position={position}
       rotation={[0, rotationY, 0]}
       scale={scale}
-      onClick={(e) => {
-        e.stopPropagation()
-        triggerReaction()
-      }}
+      onClick={handleClick}
     >
       {/* 4 Legs */}
       {[
@@ -107,6 +199,12 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
       <mesh position={[0, 1.24, 0]} scale={[1, 0.92, 1.28]} castShadow receiveShadow>
         <dodecahedronGeometry args={[0.88, 1]} />
         <meshStandardMaterial color={bodyColor} roughness={0.88} flatShading />
+      </mesh>
+
+      {/* Invisible raycast hitbox pad on back so clicking anywhere on the back mounts */}
+      <mesh position={[0, 1.93, 0.06]}>
+        <boxGeometry args={[0.82, 0.1, 0.72]} />
+        <meshStandardMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
       {/* Tail */}
@@ -142,7 +240,7 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
           <meshStandardMaterial color="#f5b3cb" roughness={0.9} />
         </mesh>
 
-        {/* Tusks (mother has longer ivory tusks, baby has tiny cute nubs) */}
+        {/* Tusks */}
         <mesh position={[-0.24, -0.22, 0.52]} rotation={[0.75, -0.15, 0]} castShadow>
           <coneGeometry args={[isBaby ? 0.045 : 0.075, isBaby ? 0.22 : 0.48, 5]} />
           <meshStandardMaterial color="#fff9eb" roughness={0.65} flatShading />
@@ -152,7 +250,7 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
           <meshStandardMaterial color="#fff9eb" roughness={0.65} flatShading />
         </mesh>
 
-        {/* Left Ear (pivoted near side of head) */}
+        {/* Left Ear */}
         <group ref={leftEarRef} position={[-0.5, 0.06, -0.05]} rotation={[0, 0.22, 0]}>
           <mesh position={[-0.34, -0.06, 0]} castShadow>
             <boxGeometry args={[0.66, 0.82, 0.1]} />
@@ -176,7 +274,7 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
           </mesh>
         </group>
 
-        {/* Trunk group (pivoted at front of face for raising animation) */}
+        {/* Trunk group */}
         <group ref={trunkRef} position={[0, -0.06, 0.5]}>
           <mesh position={[0, -0.24, 0.1]} rotation={[0.22, 0, 0]} castShadow>
             <cylinderGeometry args={[0.16, 0.13, 0.52, 6]} />
@@ -228,10 +326,21 @@ function LowPolyElephant({ position, rotationY, scale = 1, isBaby = false }: Ele
 export default function ParkElephants() {
   return (
     <group>
-      {/* Mother elephant on open lawn beside the notice boards */}
-      <LowPolyElephant position={[7.0, 0, 31.0]} rotationY={-2.55} scale={1.08} />
-      {/* Baby elephant standing right next to mom */}
-      <LowPolyElephant position={[9.0, 0, 29.8]} rotationY={-2.25} scale={0.62} isBaby />
+      <LowPolyElephant
+        id="elephant-mom"
+        index={0}
+        position={[7.0, 0, 31.0]}
+        rotationY={-2.55}
+        scale={1.08}
+      />
+      <LowPolyElephant
+        id="elephant-baby"
+        index={1}
+        position={[9.0, 0, 29.8]}
+        rotationY={-2.25}
+        scale={0.62}
+        isBaby
+      />
     </group>
   )
 }

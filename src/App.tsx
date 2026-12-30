@@ -13,14 +13,38 @@ import ParkAttractions from './components/ParkAttractions'
 import { BoardGameModal, BoardGamesScene } from './components/BoardGames'
 import { NoticeBoardModal, NoticeBoardsScene } from './components/NoticeBoards'
 import ParkElephants from './components/ParkElephants'
-import BgmPlayer from './components/BgmPlayer'
 import {
+  FishingRodStand,
+  FishShopStall,
+  PondFishingSystem,
+  triggerFishingAction,
+} from './components/FishingWorld'
+import {
+  CatchToast,
+  FishShopModal,
+  FishingActionButton,
+  InventoryButton,
+  InventoryModal,
+  MoneyBadge,
+} from './components/EconomyHud'
+import ChristmasCabinZone, { isBlockedByChristmasZone } from './components/ChristmasCabinZone'
+import SkyAtmosphere from './components/SkyAtmosphere'
+import Fireflies from './components/Fireflies'
+import {
+  BgmAudioController,
+  PhotoModeButton,
+  SettingsButtonAndPopover,
+} from './components/SettingsModal'
+import { useAppSettings } from './hooks/useAppSettings'
+import {
+  activeBobberTarget,
+  clearLocalOccupancy,
   localPlayerState,
   pendingSeatTarget,
-  setActiveRide,
   setLocalEmote,
   setPendingSeatTarget,
   subscribeLocalUi,
+  subscribeOccupancyNotice,
   updateLocalPlayerState,
   setVirtualMoveInput,
   virtualMoveInput,
@@ -45,7 +69,8 @@ const POND_HALF_D = 11.2
 const ROAD_CENTER_X = 14
 const ROAD_WIDTH = 5.4
 const WORLD_LIMIT_X = 36
-const WORLD_LIMIT_Z = 36
+const WORLD_LIMIT_Z_MIN = -36
+const WORLD_LIMIT_Z_MAX = 54
 
 const PINK_PALETTE = ['#f7a9c4', '#f9c3d5', '#ef8fb1', '#fde1eb', '#f5b3cb']
 const GRASS_PATCH_COLORS = ['#93cc7b', '#a8d98e', '#88c171', '#b4e09b']
@@ -75,39 +100,6 @@ interface CloudData {
   position: [number, number, number]
   scale: number
   speed: number
-}
-
-function Lighting() {
-  return (
-    <>
-      <color attach="background" args={['#b8e3f8']} />
-      <fog attach="fog" args={['#dceef7', 42, 118]} />
-
-      {/* Soft Ghibli sky/grass ambient fill */}
-      <hemisphereLight args={['#d4f0ff', '#a2cc82', 1.15]} />
-      <ambientLight intensity={0.28} color="#fff6e6" />
-
-      {/* Warm golden afternoon sunlight */}
-      <directionalLight
-        position={[26, 36, 22]}
-        intensity={2.15}
-        color="#ffefc9"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-42}
-        shadow-camera-right={42}
-        shadow-camera-top={42}
-        shadow-camera-bottom={-42}
-        shadow-camera-near={5}
-        shadow-camera-far={110}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.04}
-      />
-
-      {/* Cool-pastel opposite fill light so shadows stay soft */}
-      <directionalLight position={[-22, 16, -18]} intensity={0.45} color="#cce8ff" />
-    </>
-  )
 }
 
 function SkyClouds() {
@@ -283,8 +275,17 @@ function PhraPhirunPond() {
         <meshStandardMaterial color="#3d8fa3" roughness={0.95} />
       </mesh>
 
-      {/* Translucent pastel blue water surface */}
-      <mesh ref={waterRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.14, 0]} receiveShadow>
+      {/* Translucent pastel blue water surface (clickable to cast fishing rod) */}
+      <mesh
+        ref={waterRef}
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, 0.14, 0]}
+        receiveShadow
+        onClick={(e) => {
+          e.stopPropagation()
+          triggerFishingAction()
+        }}
+      >
         <planeGeometry args={[innerW + 0.4, innerD + 0.4]} />
         <meshStandardMaterial
           color="#5ecbf0"
@@ -451,80 +452,56 @@ function PhraPhirunPond() {
   )
 }
 
-function ConcreteRoads() {
-  const dashPositions = [-26, -21, -16, -11, -6, -1, 4, 9, 14, 19, 24]
-  const crossDashX = [-8, -3, 2, 7]
+function NaturalDirtPaths() {
+  const dirtStones = useMemo(() => {
+    const rand = seededRandom(404)
+    const items: Array<{ x: number; z: number; rx: number; rz: number; rot: number; color: string }> = []
+    const colors = ['#d6c3a5', '#ccb694', '#decba9', '#c9b492']
+    // Soft organic stepping stones along left and right meadow trails (no curbs, no colliders)
+    for (let z = -26; z <= 26; z += 2.6) {
+      items.push({
+        x: -ROAD_CENTER_X + (rand() - 0.5) * 1.4,
+        z: z + (rand() - 0.5) * 0.5,
+        rx: 1.4 + rand() * 0.6,
+        rz: 1.0 + rand() * 0.45,
+        rot: rand() * Math.PI,
+        color: colors[Math.floor(rand() * colors.length)],
+      })
+      items.push({
+        x: ROAD_CENTER_X + (rand() - 0.5) * 1.4,
+        z: z + (rand() - 0.5) * 0.5,
+        rx: 1.4 + rand() * 0.6,
+        rz: 1.0 + rand() * 0.45,
+        rot: rand() * Math.PI,
+        color: colors[Math.floor(rand() * colors.length)],
+      })
+    }
+    return items
+  }, [])
 
   return (
     <group>
-      {/* Left avenue flanking the pond */}
-      <group position={[-ROAD_CENTER_X, 0, 0]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} receiveShadow>
-          <planeGeometry args={[ROAD_WIDTH, 68]} />
-          <meshStandardMaterial color="#ddd7cc" roughness={0.94} />
-        </mesh>
-        {/* Curbs */}
-        <mesh position={[-ROAD_WIDTH / 2 - 0.18, 0.05, 0]} receiveShadow>
-          <boxGeometry args={[0.36, 0.12, 68]} />
-          <meshStandardMaterial color="#eee7da" roughness={0.9} />
-        </mesh>
-        <mesh position={[ROAD_WIDTH / 2 + 0.18, 0.05, 0]} receiveShadow>
-          <boxGeometry args={[0.36, 0.12, 68]} />
-          <meshStandardMaterial color="#eee7da" roughness={0.9} />
-        </mesh>
-        {/* Soft dashed lane lines */}
-        {dashPositions.map((z, idx) => (
-          <mesh key={idx} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.032, z]}>
-            <planeGeometry args={[0.18, 2.2]} />
-            <meshStandardMaterial color="#faf6ed" roughness={0.9} />
-          </mesh>
-        ))}
-      </group>
+      {/* Subtle grass-blended dirt trails replacing former roads */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-ROAD_CENTER_X, -0.002, 0]} receiveShadow>
+        <planeGeometry args={[ROAD_WIDTH * 0.72, 62]} />
+        <meshStandardMaterial color="#cfe0b0" roughness={0.98} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[ROAD_CENTER_X, -0.002, 0]} receiveShadow>
+        <planeGeometry args={[ROAD_WIDTH * 0.72, 62]} />
+        <meshStandardMaterial color="#cfe0b0" roughness={0.98} />
+      </mesh>
 
-      {/* Right avenue flanking the pond */}
-      <group position={[ROAD_CENTER_X, 0, 0]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} receiveShadow>
-          <planeGeometry args={[ROAD_WIDTH, 68]} />
-          <meshStandardMaterial color="#ddd7cc" roughness={0.94} />
+      {dirtStones.map((p, idx) => (
+        <mesh
+          key={idx}
+          position={[p.x, 0.005, p.z]}
+          rotation={[-Math.PI / 2, 0, p.rot]}
+          scale={[p.rx, p.rz, 1]}
+          receiveShadow
+        >
+          <circleGeometry args={[1, 7]} />
+          <meshStandardMaterial color={p.color} roughness={0.96} />
         </mesh>
-        <mesh position={[-ROAD_WIDTH / 2 - 0.18, 0.05, 0]} receiveShadow>
-          <boxGeometry args={[0.36, 0.12, 68]} />
-          <meshStandardMaterial color="#eee7da" roughness={0.9} />
-        </mesh>
-        <mesh position={[ROAD_WIDTH / 2 + 0.18, 0.05, 0]} receiveShadow>
-          <boxGeometry args={[0.36, 0.12, 68]} />
-          <meshStandardMaterial color="#eee7da" roughness={0.9} />
-        </mesh>
-        {dashPositions.map((z, idx) => (
-          <mesh key={idx} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.032, z]}>
-            <planeGeometry args={[0.18, 2.2]} />
-            <meshStandardMaterial color="#faf6ed" roughness={0.9} />
-          </mesh>
-        ))}
-      </group>
-
-      {/* North & South connecting walkways around the pond */}
-      {[-15.2, 15.2].map((zPos, i) => (
-        <group key={i} position={[0, 0, zPos]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, 0]} receiveShadow>
-            <planeGeometry args={[ROAD_CENTER_X * 2 - ROAD_WIDTH + 0.6, 4.2]} />
-            <meshStandardMaterial color="#e0dad0" roughness={0.94} />
-          </mesh>
-          <mesh position={[0, 0.045, -2.2]} receiveShadow>
-            <boxGeometry args={[ROAD_CENTER_X * 2 - ROAD_WIDTH, 0.1, 0.28]} />
-            <meshStandardMaterial color="#eee7da" roughness={0.9} />
-          </mesh>
-          <mesh position={[0, 0.045, 2.2]} receiveShadow>
-            <boxGeometry args={[ROAD_CENTER_X * 2 - ROAD_WIDTH, 0.1, 0.28]} />
-            <meshStandardMaterial color="#eee7da" roughness={0.9} />
-          </mesh>
-          {crossDashX.map((x, idx) => (
-            <mesh key={idx} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.03, 0]}>
-              <planeGeometry args={[2.0, 0.16]} />
-              <meshStandardMaterial color="#faf6ed" roughness={0.9} />
-            </mesh>
-          ))}
-        </group>
       ))}
     </group>
   )
@@ -724,13 +701,6 @@ function FallingPetals() {
 }
 
 function CampusProps() {
-  const lamps: Array<[number, number, number]> = [
-    [-10.6, 0, -12],
-    [-10.6, 0, 12],
-    [10.6, 0, -12],
-    [10.6, 0, 12],
-  ]
-
   const bushes: Array<{ pos: [number, number, number]; s: number }> = [
     { pos: [-9.9, 0.25, -8.5], s: 0.72 },
     { pos: [-10.0, 0.22, 8.8], s: 0.66 },
@@ -742,26 +712,6 @@ function CampusProps() {
 
   return (
     <group>
-      {/* Pastel street lamps */}
-      {lamps.map((pos, idx) => (
-        <group key={idx} position={pos}>
-          <mesh position={[0, 1.8, 0]} castShadow>
-            <cylinderGeometry args={[0.08, 0.13, 3.6, 6]} />
-            <meshStandardMaterial color="#587061" roughness={0.75} flatShading />
-          </mesh>
-          <mesh position={[0, 3.65, 0]}>
-            <octahedronGeometry args={[0.28, 0]} />
-            <meshStandardMaterial
-              color="#fff4cc"
-              emissive="#ffe29a"
-              emissiveIntensity={0.45}
-              roughness={0.3}
-              flatShading
-            />
-          </mesh>
-        </group>
-      ))}
-
       {/* Low-poly bushes */}
       {bushes.map((bush, idx) => (
         <group key={idx} position={bush.pos} scale={bush.s}>
@@ -780,6 +730,7 @@ function CampusProps() {
 }
 
 function PlayerCharacter() {
+  const { isPhotoMode } = useAppSettings()
   const { camera, gl } = useThree()
   const playerRef = useRef<THREE.Group>(null)
   const bodyBounceRef = useRef<THREE.Group>(null)
@@ -807,6 +758,8 @@ function PlayerCharacter() {
 
   const [playerName, setPlayerName] = useState(localPlayerState.name)
   const [avatar, setAvatar] = useState<AvatarConfig>(localPlayerState.avatar)
+  const [isHoldingRod, setIsHoldingRod] = useState(Boolean(localPlayerState.isHoldingRod))
+  const [isFishing, setIsFishing] = useState(Boolean(localPlayerState.isFishing))
   const [bubbleText, setBubbleText] = useState('')
   const [htmlReady, setHtmlReady] = useState(false)
 
@@ -821,6 +774,8 @@ function PlayerCharacter() {
     const syncUi = () => {
       setPlayerName(localPlayerState.name)
       setAvatar(localPlayerState.avatar)
+      setIsHoldingRod(Boolean(localPlayerState.isHoldingRod))
+      setIsFishing(Boolean(localPlayerState.isFishing))
       const { chatText, chatTimestamp } = localPlayerState
       if (chatText && Date.now() - chatTimestamp < 5000) {
         setBubbleText(chatText)
@@ -961,7 +916,8 @@ function PlayerCharacter() {
       d.lastX = e.clientX
       d.lastY = e.clientY
       camYawRef.current -= dx * 0.0032
-      camPitchRef.current = THREE.MathUtils.clamp(camPitchRef.current + dy * 0.0028, 0.16, 1.15)
+      // Allow pitching below horizon (-1.18 rad ~ 68 deg upward) to gaze at aurora, stars & moon
+      camPitchRef.current = THREE.MathUtils.clamp(camPitchRef.current + dy * 0.0028, -1.18, 1.15)
     }
 
     const onPointerUp = (e: PointerEvent) => {
@@ -1031,7 +987,7 @@ function PlayerCharacter() {
     }
 
     if (isMoving) {
-      setActiveRide(null)
+      clearLocalOccupancy()
       if (localPlayerState.emote !== 'idle') {
         setLocalEmote('idle')
       }
@@ -1047,7 +1003,7 @@ function PlayerCharacter() {
       const rightZ = -Math.sin(yaw)
       moveVec.set(rightX * moveX - fwdX * moveZ, 0, rightZ * moveX - fwdZ * moveZ).normalize()
       const nextX = THREE.MathUtils.clamp(player.position.x + moveVec.x * speed * dt, -WORLD_LIMIT_X, WORLD_LIMIT_X)
-      const nextZ = THREE.MathUtils.clamp(player.position.z + moveVec.z * speed * dt, -WORLD_LIMIT_Z, WORLD_LIMIT_Z)
+      const nextZ = THREE.MathUtils.clamp(player.position.z + moveVec.z * speed * dt, WORLD_LIMIT_Z_MIN, WORLD_LIMIT_Z_MAX)
 
       // Smoothly block walking into the rectangular pond water
       const pondPad = 0.9
@@ -1055,8 +1011,14 @@ function PlayerCharacter() {
       const inPondZ = Math.abs(nextZ) < POND_HALF_D + pondPad
 
       if (!(inPondX && inPondZ)) {
-        player.position.x = nextX
-        player.position.z = nextZ
+        if (!isBlockedByChristmasZone(nextX, nextZ)) {
+          player.position.x = nextX
+          player.position.z = nextZ
+        } else if (!isBlockedByChristmasZone(nextX, player.position.z)) {
+          player.position.x = nextX
+        } else if (!isBlockedByChristmasZone(player.position.x, nextZ)) {
+          player.position.z = nextZ
+        }
       } else {
         // Slide along the pond curb axis
         const curInX = Math.abs(player.position.x) < POND_HALF_W + pondPad
@@ -1072,6 +1034,11 @@ function PlayerCharacter() {
       walkPhaseRef.current += dt * (isRunning ? 14 : 9.5)
       emoteTimeRef.current = 0
     } else {
+      if (localPlayerState.isFishing && activeBobberTarget) {
+        const dx = activeBobberTarget.x - player.position.x
+        const dz = activeBobberTarget.z - player.position.z
+        targetRotationY.current = Math.atan2(dx, dz)
+      }
       walkPhaseRef.current = 0
       emoteTimeRef.current += dt
     }
@@ -1120,6 +1087,17 @@ function PlayerCharacter() {
       rightLegX = -Math.PI / 2.2
       leftArmX = -0.25
       rightArmX = -0.25
+    } else if (player.position.y > 0.001) {
+      player.position.y = THREE.MathUtils.lerp(player.position.y, 0, Math.min(1, dt * 16))
+    } else {
+      player.position.y = 0
+    }
+
+    if (!isMoving && localPlayerState.isFishing) {
+      rightArmX = -0.82 + Math.sin(t * 2.5) * 0.04
+      rightArmZ = -0.06
+    } else if (!isMoving && localPlayerState.isHoldingRod && emote === 'idle') {
+      rightArmX = -0.35
     }
 
     if (bodyBounceRef.current) {
@@ -1135,17 +1113,20 @@ function PlayerCharacter() {
       rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rightArmZ, dt * 14)
     }
 
-    // Smooth orbit third-person follow camera around the player
+    // Smooth orbit third-person follow camera around the player (supports gazing up at sky/aurora)
     const isPortraitWardrobe =
       wardrobeOpen && (window.innerWidth <= 768 || window.innerHeight > window.innerWidth)
     const yaw = camYawRef.current
     const pitch = isPortraitWardrobe ? Math.min(camPitchRef.current, 0.28) : camPitchRef.current
     const dist = isPortraitWardrobe ? Math.min(camDistRef.current, 6.4) : camDistRef.current
-    const lookY = isPortraitWardrobe ? 0.55 : 1.35
+    const baseLookY = isPortraitWardrobe ? 0.55 : 1.35
+    const lookUpLift = pitch < 0 ? Math.sin(-pitch) * dist * 1.15 : 0
+    const lookY = baseLookY + lookUpLift
     const cosPitch = Math.cos(pitch)
+    const rawCamY = player.position.y + baseLookY + Math.sin(pitch) * dist
     desiredCamPos.set(
       player.position.x + Math.sin(yaw) * cosPitch * dist,
-      player.position.y + lookY + Math.sin(pitch) * dist,
+      Math.max(0.45, rawCamY),
       player.position.z + Math.cos(yaw) * cosPitch * dist,
     )
     camera.position.lerp(desiredCamPos, Math.min(1, dt * 8))
@@ -1171,10 +1152,12 @@ function PlayerCharacter() {
         rightLegRef={rightLegRef}
         leftArmRef={leftArmRef}
         rightArmRef={rightArmRef}
+        isHoldingRod={isHoldingRod}
+        isFishing={isFishing}
       />
 
       {/* Name Tag */}
-      {htmlReady && (
+      {htmlReady && !isPhotoMode && (
         <Html
           position={[0, 2.52, 0]}
           center
@@ -1204,7 +1187,7 @@ function PlayerCharacter() {
       )}
 
       {/* Speech Bubble */}
-      {htmlReady && bubbleText && (
+      {htmlReady && !isPhotoMode && bubbleText && (
         <Html
           position={[0, 3.15, 0]}
           center
@@ -1256,64 +1239,128 @@ function PlayerCharacter() {
 function SceneContent() {
   return (
     <>
-      <Lighting />
+      <SkyAtmosphere />
       <SkyClouds />
       <GroundAndHills />
       <PhraPhirunPond />
-      <ConcreteRoads />
+      <NaturalDirtPaths />
       <PinkTrumpetAvenue />
       <FallingPetals />
       <CampusProps />
+      <Fireflies />
       <InteractableChairs />
       <ParkAttractions />
       <BoardGamesScene />
       <NoticeBoardsScene />
       <ParkElephants />
+      <FishingRodStand />
+      <FishShopStall />
+      <PondFishingSystem />
+      <ChristmasCabinZone />
       <PlayerCharacter />
       <RemotePlayers />
     </>
   )
 }
 
-export default function App() {
+function OccupancyToast() {
+  const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => {
+    return subscribeOccupancyNotice(setNotice)
+  }, [])
+  if (!notice) return null
   return (
-    <div className="app-shell">
-      <div className="hud-badge">
-        <p className="hud-subtitle">สระพระพิรุณ &amp; ถนนชมพูพันธุ์ทิพย์</p>
-      </div>
+    <div
+      style={{
+        position: 'fixed',
+        top: 64,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 960,
+        padding: '6px 14px',
+        borderRadius: 999,
+        background: 'rgba(255, 252, 248, 0.96)',
+        border: '1.5px solid rgba(239, 68, 68, 0.45)',
+        color: '#b91c1c',
+        fontSize: 12.5,
+        fontWeight: 700,
+        whiteSpace: 'nowrap',
+        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.14)',
+        pointerEvents: 'none',
+      }}
+    >
+      {notice}
+    </div>
+  )
+}
 
-      <div className="hud-controls">
-        <span className="key-group">
-          <span className="key-cap">W</span>
-          <span className="key-cap">A</span>
-          <span className="key-cap">S</span>
-          <span className="key-cap">D</span>
-          <span>เดิน</span>
-        </span>
-        <span className="hud-divider" />
-        <span className="key-group">
-          <span className="key-cap">Shift</span>
-          <span>วิ่ง</span>
-        </span>
-      </div>
+export default function App() {
+  const { isPhotoMode } = useAppSettings()
+
+  return (
+    <div className={`app-shell${isPhotoMode ? ' photo-mode-active' : ''}`}>
+      <BgmAudioController />
+
+      {!isPhotoMode && (
+        <>
+          <div className="hud-badge">
+            <p className="hud-subtitle">สระพระพิรุณ &amp; ถนนชมพูพันธุ์ทิพย์</p>
+          </div>
+
+          <div className="hud-controls">
+            <span className="key-group">
+              <span className="key-cap">W</span>
+              <span className="key-cap">A</span>
+              <span className="key-cap">S</span>
+              <span className="key-cap">D</span>
+              <span>เดิน</span>
+            </span>
+            <span className="hud-divider" />
+            <span className="key-group">
+              <span className="key-cap">Shift</span>
+              <span>วิ่ง</span>
+            </span>
+          </div>
+        </>
+      )}
 
       <Canvas
         shadows
         dpr={[1, 1.5]}
-        camera={{ fov: 46, near: 0.1, far: 180 }}
+        camera={{ fov: 46, near: 0.1, far: 260 }}
         style={{ width: '100vw', height: '100dvh', display: 'block', touchAction: 'none' }}
       >
         <SceneContent />
       </Canvas>
 
-      <MobileControls />
-      <BottomHud />
+      {!isPhotoMode && <MobileControls />}
+      {!isPhotoMode && <BottomHud />}
+
       <div className="top-right-hud">
-        <BgmPlayer />
-        <WardrobeModal />
+        {!isPhotoMode && (
+          <>
+            <MoneyBadge />
+            <InventoryButton />
+            <SettingsButtonAndPopover />
+            <WardrobeModal />
+          </>
+        )}
+        <PhotoModeButton />
       </div>
-      <BoardGameModal />
-      <NoticeBoardModal />
+
+      {!isPhotoMode && (
+        <>
+          <FishingActionButton />
+          <CatchToast />
+          <OccupancyToast />
+          <BoardGameModal />
+          <NoticeBoardModal />
+          <InventoryModal />
+          <FishShopModal />
+        </>
+      )}
+
+      {/* Keep VoiceChat mounted so LiveKit stays connected during Photo Mode; hidden via CSS */}
       <VoiceChat />
     </div>
   )

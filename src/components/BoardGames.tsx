@@ -9,6 +9,7 @@ import {
   subscribeBoardGame,
   type BoardGamePacket,
 } from '../hooks/usePlayerSync'
+import { useAppSettings } from '../hooks/useAppSettings'
 
 export type GameType = 'xo' | 'checkers'
 
@@ -230,6 +231,7 @@ const CONFETTI_COLORS = ['#059669', '#f43f5e', '#f59e0b', '#38bdf8', '#a855f7']
  * 3D low-poly XO & Checkers tables placed on the open meadow near spawn.
  */
 export function BoardGamesScene() {
+  const { isPhotoMode } = useAppSettings()
   const [nearestId, setNearestId] = useState<string | null>(null)
   const nearestRef = useRef<string | null>(null)
 
@@ -352,7 +354,12 @@ export function BoardGamesScene() {
               </group>
             ))}
 
-            {isNear && !openTableId && (
+            {!isPhotoMode &&
+              isNear &&
+              !openTableId &&
+              localPlayerState.emote !== 'sit' &&
+              !localPlayerState.currentSeatId &&
+              !localPlayerState.ridingId && (
               <Html
                 position={[0, 1.55, 0]}
                 center

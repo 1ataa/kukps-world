@@ -11,10 +11,12 @@ import {
   type AvatarConfig,
 } from '../hooks/usePlayerSync'
 import AvatarMesh from './AvatarMesh'
+import { useAppSettings } from '../hooks/useAppSettings'
 
 const CHAT_VISIBLE_MS = 5000
 
 function RemotePlayerAvatar({ identity }: { identity: string }) {
+  const { isPhotoMode } = useAppSettings()
   const groupRef = useRef<THREE.Group>(null)
   const bodyBounceRef = useRef<THREE.Group>(null)
   const leftLegRef = useRef<THREE.Group>(null)
@@ -30,6 +32,12 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const [avatar, setAvatar] = useState<AvatarConfig>(
     () => remotePlayersMap.get(identity)?.avatar ?? { ...DEFAULT_AVATAR },
   )
+  const [holdingRod, setHoldingRod] = useState(
+    () => Boolean(remotePlayersMap.get(identity)?.isHoldingRod),
+  )
+  const [fishing, setFishing] = useState(
+    () => Boolean(remotePlayersMap.get(identity)?.isFishing),
+  )
   const [bubbleText, setBubbleText] = useState<string>('')
 
   const targetPos = useMemo(() => new THREE.Vector3(), [])
@@ -41,6 +49,8 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       if (!data) return
       setDisplayName(data.name || identity)
       setAvatar(data.avatar ?? { ...DEFAULT_AVATAR })
+      setHoldingRod(Boolean(data.isHoldingRod))
+      setFishing(Boolean(data.isFishing))
       if (data.chatText && Date.now() - data.chatTimestamp < CHAT_VISIBLE_MS) {
         setBubbleText(data.chatText)
         if (timer !== null) window.clearTimeout(timer)
@@ -111,6 +121,16 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       rightArmX = -0.25
     }
 
+    if (data.isFishing !== fishing) setFishing(Boolean(data.isFishing))
+    if (data.isHoldingRod !== holdingRod) setHoldingRod(Boolean(data.isHoldingRod))
+
+    if (!data.isMoving && data.isFishing) {
+      rightArmX = -0.82 + Math.sin(t * 2.5) * 0.04
+      rightArmZ = -0.06
+    } else if (!data.isMoving && data.isHoldingRod && emote === 'idle') {
+      rightArmX = -0.35
+    }
+
     if (bodyBounceRef.current) {
       bodyBounceRef.current.position.y = THREE.MathUtils.lerp(bodyBounceRef.current.position.y, bob, dt * 14)
       bodyBounceRef.current.rotation.z = THREE.MathUtils.lerp(bodyBounceRef.current.rotation.z, bodyRotZ, dt * 14)
@@ -138,9 +158,12 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         rightLegRef={rightLegRef}
         leftArmRef={leftArmRef}
         rightArmRef={rightArmRef}
+        isHoldingRod={holdingRod}
+        isFishing={fishing}
       />
 
       {/* Name Tag */}
+      {!isPhotoMode && (
       <Html
         position={[0, 2.52, 0]}
         center
@@ -167,9 +190,10 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
           {displayName || identity}
         </div>
       </Html>
+      )}
 
       {/* Speech Bubble */}
-      {bubbleText && (
+      {!isPhotoMode && bubbleText && (
         <Html
           position={[0, 3.15, 0]}
           center

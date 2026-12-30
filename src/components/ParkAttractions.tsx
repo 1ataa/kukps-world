@@ -4,11 +4,17 @@ import { Html } from '@react-three/drei'
 import type * as THREE from 'three'
 import {
   activeRide,
+  clearLocalOccupancy,
+  isSlotOccupied,
   localPlayerState,
   setActiveRide,
   setLocalEmote,
+  setLocalRidingId,
+  setLocalSeatId,
   setPendingSeatTarget,
+  showOccupancyNotice,
 } from '../hooks/usePlayerSync'
+import { useAppSettings } from '../hooks/useAppSettings'
 
 interface PromptTarget {
   id: string
@@ -52,6 +58,7 @@ function getSwingSeatPose(t: number, index: number) {
 }
 
 export default function ParkAttractions() {
+  const { isPhotoMode } = useAppSettings()
   const spinRef = useRef<THREE.Group>(null)
   const spinAngleRef = useRef(0)
   const elapsedRef = useRef(0)
@@ -62,16 +69,33 @@ export default function ParkAttractions() {
   const nearestRef = useRef<PromptTarget | null>(null)
 
   const toggleInteractSpot = (spot: PromptTarget | null) => {
-    if (activeRide || localPlayerState.emote === 'sit') {
-      if (activeRide || spot) {
-        setActiveRide(null)
+    if (
+      activeRide ||
+      localPlayerState.currentSeatId ||
+      localPlayerState.ridingId ||
+      localPlayerState.emote === 'sit'
+    ) {
+      if (activeRide || localPlayerState.currentSeatId || localPlayerState.ridingId || spot) {
+        clearLocalOccupancy()
         setLocalEmote('idle')
         setPendingSeatTarget(null)
         return
       }
     }
     if (!spot) return
-    setActiveRide(spot.ride ?? null)
+    if (isSlotOccupied(spot.id)) {
+      showOccupancyNotice('มีคนนั่งอยู่')
+      return
+    }
+    if (spot.ride) {
+      clearLocalOccupancy()
+      setActiveRide({ ...spot.ride, id: spot.id })
+      setLocalRidingId(spot.id)
+    } else {
+      clearLocalOccupancy()
+      setActiveRide(null)
+      setLocalSeatId(spot.id)
+    }
     setPendingSeatTarget({ x: spot.x, y: spot.y, z: spot.z, rotationY: spot.rotY })
     setLocalEmote('sit')
   }
@@ -79,7 +103,7 @@ export default function ParkAttractions() {
   const handleHorseClick = (index: number) => {
     const pose = getCarouselHorsePose(elapsedRef.current, spinAngleRef.current, index)
     toggleInteractSpot({
-      id: `horse-${index}`,
+      id: `carousel-${index}`,
       x: pose.x,
       y: pose.y,
       z: pose.z,
@@ -120,7 +144,7 @@ export default function ParkAttractions() {
       const h = horseRefs.current[i]
       if (h) h.position.y = pose.horseY
       liveTargets.push({
-        id: `horse-${i}`,
+        id: `carousel-${i}`,
         x: pose.x,
         y: pose.y,
         z: pose.z,
@@ -157,10 +181,13 @@ export default function ParkAttractions() {
       }
     }
 
-    // Find nearest interactable spot
+    // Find nearest unoccupied interactable spot
     let closest: PromptTarget | null = null
     let bestDist = 2.6
     for (const item of liveTargets) {
+      if (isSlotOccupied(item.id)) {
+        continue
+      }
       const dx = localPlayerState.x - item.x
       const dz = localPlayerState.z - item.z
       const dist = Math.sqrt(dx * dx + dz * dz)
@@ -180,7 +207,23 @@ export default function ParkAttractions() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
-      if (e.code !== 'KeyE') return
+      if (e.defaultPrevented || e.code !== 'KeyE') return
+
+      const ownsOccupancy =
+        activeRide?.kind === 'carousel' ||
+        activeRide?.kind === 'swing' ||
+        Boolean(localPlayerState.currentSeatId?.startsWith('mat-'))
+
+      if (ownsOccupancy) {
+        e.preventDefault()
+        clearLocalOccupancy()
+        setLocalEmote('idle')
+        setPendingSeatTarget(null)
+        return
+      }
+
+      if (!nearestRef.current) return
+      e.preventDefault()
       toggleInteractSpot(nearestRef.current)
     }
 
@@ -341,7 +384,12 @@ export default function ParkAttractions() {
         </group>
       ))}
 
-      {nearest && (
+      {!isPhotoMode &&
+        nearest &&
+        !activeRide &&
+        !localPlayerState.currentSeatId &&
+        !localPlayerState.ridingId &&
+        localPlayerState.emote !== 'sit' && (
         <Html
           position={[nearest.x, nearest.y + 1.4, nearest.z]}
           center
@@ -373,7 +421,7 @@ export default function ParkAttractions() {
               cursor: 'pointer',
             }}
           >
-            [E] {activeRide || localPlayerState.emote === 'sit' ? 'ลง' : nearest.label}
+            [E] {nearest.label}
           </div>
         </Html>
       )}

@@ -1,0 +1,601 @@
+import { useEffect, useState } from 'react'
+import { Backpack, Coins, Fish, ShoppingBag, X } from 'lucide-react'
+import {
+  INVENTORY_MAX_SLOTS,
+  RARITY_META,
+  clearLastCatch,
+  economyState,
+  sellAllFish,
+  sellInventoryItem,
+  setFishShopOpen,
+  setInventoryOpen,
+  subscribeEconomy,
+  toggleHoldRod,
+  type EconomyState,
+} from '../hooks/useGameEconomy'
+import { isNearPondEdge, triggerFishingAction } from './FishingWorld'
+import { localPlayerState } from '../hooks/usePlayerSync'
+
+function useEconomySnapshot(): EconomyState {
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    return subscribeEconomy(() => setTick((t) => t + 1))
+  }, [])
+  return economyState
+}
+
+export function MoneyBadge() {
+  const eco = useEconomySnapshot()
+  return (
+    <div
+      title="เงินของคุณ"
+      style={{
+        height: 36,
+        padding: '0 12px',
+        borderRadius: 999,
+        border: '1px solid rgba(245, 158, 11, 0.45)',
+        background: 'rgba(255, 252, 240, 0.92)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        color: '#b45309',
+        fontSize: 12.5,
+        fontWeight: 800,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+      }}
+    >
+      <span aria-hidden="true">💰</span>
+      <span>{eco.money.toLocaleString()} ฿</span>
+    </div>
+  )
+}
+
+export function InventoryButton() {
+  const eco = useEconomySnapshot()
+  const totalItems = eco.inventory.reduce((sum, i) => sum + i.quantity, 0)
+  return (
+    <button
+      type="button"
+      onClick={() => setInventoryOpen(!eco.inventoryOpen)}
+      style={{
+        height: 36,
+        padding: '0 12px',
+        borderRadius: 999,
+        border: eco.inventoryOpen ? '1.5px solid #059669' : '1px solid rgba(16, 185, 129, 0.45)',
+        background: eco.inventoryOpen ? 'rgba(236, 253, 245, 0.96)' : 'rgba(255, 255, 255, 0.88)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        color: '#047857',
+        fontSize: 12,
+        fontWeight: 700,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        cursor: 'pointer',
+        boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+      }}
+    >
+      <Backpack size={15} />
+      <span>กระเป๋า</span>
+      {totalItems > 0 && (
+        <span
+          style={{
+            minWidth: 18,
+            height: 18,
+            padding: '0 5px',
+            borderRadius: 999,
+            background: '#059669',
+            color: '#fff',
+            fontSize: 10.5,
+            fontWeight: 800,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {totalItems}
+        </span>
+      )}
+    </button>
+  )
+}
+
+export function FishingActionButton() {
+  const eco = useEconomySnapshot()
+  const [nearPond, setNearPond] = useState(false)
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNearPond(isNearPondEdge(localPlayerState.x, localPlayerState.z))
+    }, 220)
+    return () => window.clearInterval(id)
+  }, [])
+
+  if (!eco.hasFishingRod || !eco.isHoldingRod || (!nearPond && eco.fishingStatus !== 'casting')) {
+    return null
+  }
+
+  const isCasting = eco.fishingStatus === 'casting'
+
+  return (
+    <button
+      type="button"
+      onClick={() => triggerFishingAction()}
+      style={{
+        position: 'fixed',
+        bottom: 72,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 90,
+        height: 40,
+        padding: '0 18px',
+        borderRadius: 999,
+        border: isCasting ? '1.5px solid #ef4444' : '1.5px solid #0284c7',
+        background: isCasting ? 'rgba(254, 242, 242, 0.96)' : 'rgba(224, 242, 254, 0.96)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        color: isCasting ? '#b91c1c' : '#0369a1',
+        fontSize: 13.5,
+        fontWeight: 800,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        cursor: 'pointer',
+        boxShadow: '0 8px 24px rgba(2, 132, 199, 0.22)',
+      }}
+    >
+      <span>{isCasting ? '⏳ กำลังรอปลา... (แตะเพื่อยกเลิก)' : '🎣 ตกปลา (F)'}</span>
+    </button>
+  )
+}
+
+export function CatchToast() {
+  const eco = useEconomySnapshot()
+  const caught = eco.lastCatch
+
+  useEffect(() => {
+    if (!caught) return
+    const id = window.setTimeout(() => clearLastCatch(), 3600)
+    return () => window.clearTimeout(id)
+  }, [caught])
+
+  if (!caught) return null
+  const meta = RARITY_META[caught.item.rarity]
+
+  return (
+    <div
+      onClick={() => clearLastCatch()}
+      style={{
+        position: 'fixed',
+        top: 68,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 950,
+        padding: '10px 16px',
+        borderRadius: 16,
+        background: 'rgba(255, 252, 248, 0.97)',
+        border: `2px solid ${meta.border}`,
+        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.18)',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        cursor: 'pointer',
+        minWidth: 220,
+      }}
+    >
+      <span style={{ fontSize: 30, lineHeight: 1 }}>{caught.item.icon}</span>
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <strong style={{ fontSize: 14, color: '#1f2937' }}>{caught.item.name}</strong>
+          <span
+            style={{
+              fontSize: 10,
+              fontWeight: 800,
+              padding: '1px 6px',
+              borderRadius: 999,
+              background: meta.bg,
+              color: meta.color,
+              border: `1px solid ${meta.border}`,
+            }}
+          >
+            {meta.label}
+          </span>
+        </div>
+        <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>
+          น้ำหนัก <strong>{caught.weight} กก.</strong> • ขายได้{' '}
+          <strong style={{ color: '#059669' }}>{caught.item.price} ฿</strong>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function InventoryModal() {
+  const eco = useEconomySnapshot()
+  if (!eco.inventoryOpen) return null
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1000,
+        background: 'rgba(15, 23, 42, 0.36)',
+        backdropFilter: 'blur(4px)',
+        WebkitBackdropFilter: 'blur(4px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 16,
+      }}
+      onClick={() => setInventoryOpen(false)}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: 'min(420px, calc(100vw - 24px))',
+          maxHeight: '82dvh',
+          overflowY: 'auto',
+          padding: 18,
+          borderRadius: 20,
+          background: 'rgba(255, 252, 248, 0.97)',
+          border: '1.5px solid rgba(16, 185, 129, 0.4)',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.22)',
+          color: '#1f2937',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div>
+            <div style={{ fontSize: 16, fontWeight: 800, color: '#065f46' }}>
+              🎒 กระเป๋าเป้ / Inventory
+            </div>
+            <div style={{ fontSize: 11.5, color: '#6b7280', fontWeight: 600 }}>
+              ช่องเก็บของ {eco.inventory.length}/{INVENTORY_MAX_SLOTS} • เงิน {eco.money.toLocaleString()} ฿
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInventoryOpen(false)}
+            aria-label="ปิด"
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: '50%',
+              border: 'none',
+              background: 'rgba(0,0,0,0.07)',
+              color: '#374151',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Fishing Rod Card */}
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 14,
+            background: eco.hasFishingRod ? '#ecfdf5' : '#f8fafc',
+            border: `1.5px solid ${eco.hasFishingRod ? '#6ee7b7' : '#e2e8f0'}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 22 }}>🎣</span>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#065f46' }}>เบ็ดตกปลา</div>
+              <div style={{ fontSize: 11, color: '#6b7280' }}>
+                {eco.hasFishingRod
+                  ? eco.isHoldingRod
+                    ? 'กำลังถืออยู่ (กด F ข้างบ่อเพื่อตกปลา)'
+                    : 'เก็บอยู่ในกระเป๋า'
+                  : 'ไปหยิบฟรีได้ที่จุดตกปลาริมสระ'}
+              </div>
+            </div>
+          </div>
+          {eco.hasFishingRod && (
+            <button
+              type="button"
+              onClick={toggleHoldRod}
+              style={{
+                padding: '5px 12px',
+                borderRadius: 999,
+                border: '1px solid #059669',
+                background: eco.isHoldingRod ? '#059669' : '#ffffff',
+                color: eco.isHoldingRod ? '#ffffff' : '#059669',
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {eco.isHoldingRod ? 'เก็บเบ็ด' : 'ถือเบ็ด'}
+            </button>
+          )}
+        </div>
+
+        {/* Items list */}
+        {eco.inventory.length === 0 ? (
+          <div
+            style={{
+              padding: '28px 16px',
+              textAlign: 'center',
+              color: '#6b7280',
+              fontSize: 13,
+              background: '#f8fafc',
+              borderRadius: 14,
+              border: '1px dashed #cbd5e1',
+            }}
+          >
+            <Fish size={28} style={{ opacity: 0.45, marginBottom: 6 }} />
+            <div>ยังไม่มีปลาหรือไอเทมในกระเป๋า</div>
+            <div style={{ fontSize: 11.5, marginTop: 2 }}>ลองหยิบเบ็ดแล้วไปตกปลาที่สระพระพิรุณดูนะ!</div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {eco.inventory.map((item) => {
+              const meta = RARITY_META[item.rarity]
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: 12,
+                    background: '#ffffff',
+                    border: `1.5px solid ${meta.border}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ fontSize: 24 }}>{item.icon}</span>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 13, fontWeight: 700 }}>{item.name}</span>
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            background: meta.bg,
+                            color: meta.color,
+                          }}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#6b7280' }}>
+                        จำนวน x{item.quantity} • ราคาตัวละ{' '}
+                        <strong style={{ color: '#059669' }}>{item.price} ฿</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function FishShopModal() {
+  const eco = useEconomySnapshot()
+  const [notice, setNotice] = useState<string | null>(null)
+
+  if (!eco.fishShopOpen) return null
+
+  const totalValue = eco.inventory.reduce((sum, item) => sum + item.price * item.quantity, 0)
+
+  const handleSellOne = (itemId: string, name: string) => {
+    const earned = sellInventoryItem(itemId, 1)
+    if (earned > 0) setNotice(`ขาย ${name} ได้รับ +${earned.toLocaleString()} ฿`)
+  }
+
+  const handleSellAll = () => {
+    const earned = sellAllFish()
+    if (earned > 0) setNotice(`ขายปลาทั้งหมดได้รับ +${earned.toLocaleString()} ฿!`)
+  }
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1000,
+        background: 'rgba(15, 23, 42, 0.36)',
+        backdropFilter: 'blur(4px)',
+        WebkitBackdropFilter: 'blur(4px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 16,
+      }}
+      onClick={() => setFishShopOpen(false)}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: 'min(430px, calc(100vw - 24px))',
+          maxHeight: '84dvh',
+          overflowY: 'auto',
+          padding: 18,
+          borderRadius: 20,
+          background: 'rgba(255, 252, 248, 0.97)',
+          border: '1.5px solid rgba(2, 132, 199, 0.45)',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.22)',
+          color: '#1f2937',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <span
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                background: '#e0f2fe',
+                color: '#0284c7',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <ShoppingBag size={18} />
+            </span>
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#0369a1' }}>ร้านค้าขายปลา</div>
+              <div style={{ fontSize: 11.5, color: '#6b7280', fontWeight: 600 }}>
+                เงินของคุณ: {eco.money.toLocaleString()} ฿
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFishShopOpen(false)}
+            aria-label="ปิด"
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: '50%',
+              border: 'none',
+              background: 'rgba(0,0,0,0.07)',
+              color: '#374151',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {notice && (
+          <div
+            style={{
+              padding: '8px 12px',
+              borderRadius: 10,
+              background: '#ecfdf5',
+              border: '1px solid #6ee7b7',
+              color: '#047857',
+              fontSize: 12.5,
+              fontWeight: 700,
+              marginBottom: 12,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Coins size={15} />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        {eco.inventory.length === 0 ? (
+          <div
+            style={{
+              padding: '28px 16px',
+              textAlign: 'center',
+              color: '#6b7280',
+              fontSize: 13,
+              background: '#f8fafc',
+              borderRadius: 14,
+              border: '1px dashed #cbd5e1',
+            }}
+          >
+            ไม่มีปลาให้ขายในกระเป๋าตอนนี้
+          </div>
+        ) : (
+          <>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+              {eco.inventory.map((item) => {
+                const meta = RARITY_META[item.rarity]
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      padding: '9px 12px',
+                      borderRadius: 12,
+                      background: '#ffffff',
+                      border: `1.5px solid ${meta.border}`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ fontSize: 24 }}>{item.icon}</span>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700 }}>
+                          {item.name} <span style={{ color: '#6b7280', fontWeight: 600 }}>x{item.quantity}</span>
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#059669', fontWeight: 700 }}>
+                          {item.price} ฿ / ตัว
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSellOne(item.id, item.name)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 999,
+                        border: 'none',
+                        background: '#059669',
+                        color: '#ffffff',
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      ขาย 1 ตัว (+{item.price} ฿)
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSellAll}
+              style={{
+                width: '100%',
+                padding: '11px 16px',
+                borderRadius: 12,
+                border: 'none',
+                background: '#0284c7',
+                color: '#ffffff',
+                fontSize: 14,
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 6px 16px rgba(2, 132, 199, 0.25)',
+              }}
+            >
+              ขายปลาทั้งหมด (+{totalValue.toLocaleString()} ฿)
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
-import { ExternalLink, Megaphone, Sparkles, X } from 'lucide-react'
+import { ExternalLink, Megaphone, Share, Smartphone, Sparkles, X } from 'lucide-react'
 import { localPlayerState, setVirtualMoveInput } from '../hooks/usePlayerSync'
+import { useAppSettings } from '../hooks/useAppSettings'
 
 export type NoticeBoardId = 'community' | 'peanuts'
 
@@ -44,6 +45,7 @@ function setOpenBoard(id: NoticeBoardId | null) {
 }
 
 export function NoticeBoardsScene() {
+  const { isPhotoMode } = useAppSettings()
   const [nearestId, setNearestId] = useState<NoticeBoardId | null>(null)
   const nearestRef = useRef<NoticeBoardId | null>(null)
 
@@ -140,6 +142,7 @@ export function NoticeBoardsScene() {
             </mesh>
 
             {/* Clickable floating label */}
+            {!isPhotoMode && (
             <Html
               position={[0, 2.95, 0]}
               center
@@ -176,6 +179,7 @@ export function NoticeBoardsScene() {
                 <span>{isNear ? '[E] ' : ''}{board.badgeText}</span>
               </div>
             </Html>
+            )}
           </group>
         )
       })}
@@ -183,11 +187,31 @@ export function NoticeBoardsScene() {
   )
 }
 
+function AndroidIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M17.523 15.341a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm-11.046 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm11.405-6.02 1.997-3.46a.416.416 0 0 0-.152-.567.416.416 0 0 0-.568.152l-2.022 3.503C15.59 8.244 13.853 7.85 12 7.85c-1.854 0-3.59.394-5.137 1.099L4.84 5.446a.416.416 0 0 0-.567-.152.416.416 0 0 0-.153.567l1.998 3.46C2.688 11.186.343 14.658 0 18.761h24c-.344-4.103-2.688-7.575-6.118-9.44Z" />
+    </svg>
+  )
+}
+
+function AppleIcon() {
+  return (
+    <svg width="16" height="18" viewBox="0 0 384 512" fill="currentColor" aria-hidden="true">
+      <path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
+    </svg>
+  )
+}
+
 export function NoticeBoardModal() {
   const [activeBoard, setActiveBoard] = useState<NoticeBoardId | null>(openBoardId)
+  const [communityTab, setCommunityTab] = useState<'about' | 'pwa'>('about')
 
   useEffect(() => {
-    const onChange = (id: NoticeBoardId | null) => setActiveBoard(id)
+    const onChange = (id: NoticeBoardId | null) => {
+      setActiveBoard(id)
+      if (id === 'community') setCommunityTab('about')
+    }
     boardListeners.add(onChange)
     return () => {
       boardListeners.delete(onChange)
@@ -281,23 +305,155 @@ export function NoticeBoardModal() {
         </div>
 
         {isCommunity ? (
-          <div style={{ fontSize: 14, lineHeight: 1.65, color: '#374151' }}>
-            <p style={{ margin: '0 0 12px' }}>
-              ยินดีต้อนรับสู่ <strong>KU KPS World</strong> คอมมูนิตี้ 3D สบายๆ สำหรับหาเพื่อนคุย
-              นั่งชิล เล่นเกม หรือเปิดไมค์เม้าท์มอยแก้เหงา แวะมาพักผ่อนหลังเลิกเรียนได้เลย
-            </p>
+          <div style={{ fontSize: 13.5, lineHeight: 1.6, color: '#374151' }}>
+            {/* Tabs: About / Add to Home Screen (PWA) */}
             <div
               style={{
-                padding: '10px 12px',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 6,
+                padding: 4,
                 borderRadius: 12,
-                background: '#ecfdf5',
-                border: '1px solid rgba(16, 185, 129, 0.25)',
-                fontSize: 12,
-                color: '#065f46',
+                background: 'rgba(16, 185, 129, 0.1)',
+                marginBottom: 14,
               }}
             >
-              💡 เคล็ดลับ: แตะหรือคลิกที่ม้านั่ง เสื่อ ชิงช้า ม้าหมุน โต๊ะเกม หรือน้องช้างเพื่อโต้ตอบได้ทันที!
+              <button
+                type="button"
+                onClick={() => setCommunityTab('about')}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 9,
+                  border: 'none',
+                  background: communityTab === 'about' ? '#059669' : 'transparent',
+                  color: communityTab === 'about' ? '#ffffff' : '#065f46',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                แนะนำคอมมูนิตี้
+              </button>
+              <button
+                type="button"
+                onClick={() => setCommunityTab('pwa')}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 9,
+                  border: 'none',
+                  background: communityTab === 'pwa' ? '#059669' : 'transparent',
+                  color: communityTab === 'pwa' ? '#ffffff' : '#065f46',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                }}
+              >
+                <Smartphone size={13} />
+                <span>เพิ่มไว้หน้าโฮม</span>
+              </button>
             </div>
+
+            {communityTab === 'about' ? (
+              <>
+                <p style={{ margin: '0 0 12px' }}>
+                  ยินดีต้อนรับสู่ <strong>KU KPS World</strong> คอมมูนิตี้ 3D สบายๆ สำหรับหาเพื่อนคุย
+                  นั่งชิล เล่นเกม หรือเปิดไมค์เม้าท์มอยแก้เหงา แวะมาพักผ่อนหลังเลิกเรียนได้เลย
+                </p>
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    background: '#ecfdf5',
+                    border: '1px solid rgba(16, 185, 129, 0.25)',
+                    fontSize: 12,
+                    color: '#065f46',
+                  }}
+                >
+                  💡 เคล็ดลับ: แตะหรือคลิกที่ม้านั่ง เสื่อ ชิงช้า ม้าหมุน โต๊ะเกม จุดตกปลา ร้านขายปลา หรือน้องช้างเพื่อโต้ตอบได้ทันที!
+                </div>
+              </>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 12,
+                    background: '#ecfdf5',
+                    border: '1px solid rgba(16, 185, 129, 0.25)',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color: '#065f46',
+                    textAlign: 'center',
+                  }}
+                >
+                  ✨ เล่นแบบเต็มจอ ไม่มีแถบเบราว์เซอร์กวนใจ
+                </div>
+
+                {/* Android (Chrome) */}
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    background: '#f8fafc',
+                    border: '1px solid rgba(16, 185, 129, 0.28)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      fontWeight: 800,
+                      color: '#047857',
+                      marginBottom: 4,
+                      fontSize: 13,
+                    }}
+                  >
+                    <AndroidIcon />
+                    <span>Android (Chrome)</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#374151', lineHeight: 1.55 }}>
+                    เปิด <strong>Chrome</strong> → แตะ <strong>⠇</strong> (จุด 3 จุดมุมบน) → เลือก{' '}
+                    <strong>&ldquo;เพิ่มลงในหน้าจอหลัก&rdquo;</strong> (Add to Home Screen) หรือ{' '}
+                    <strong>&ldquo;ติดตั้งแอป&rdquo;</strong>
+                  </div>
+                </div>
+
+                {/* iOS (Safari) */}
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    background: '#f8fafc',
+                    border: '1px solid rgba(59, 130, 246, 0.28)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      fontWeight: 800,
+                      color: '#1d4ed8',
+                      marginBottom: 4,
+                      fontSize: 13,
+                    }}
+                  >
+                    <AppleIcon />
+                    <span>iOS / iPadOS (Safari)</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#374151', lineHeight: 1.55 }}>
+                    เปิด <strong>Safari</strong> → แตะปุ่มแชร์{' '}
+                    <Share size={12} style={{ verticalAlign: 'middle' }} /> 📤 → เลื่อนลงเลือก{' '}
+                    <strong>&ldquo;เพิ่มไปยังหน้าจอโฮม&rdquo;</strong> (Add to Home Screen)
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div style={{ fontSize: 14, lineHeight: 1.65, color: '#374151' }}>

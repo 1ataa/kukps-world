@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
 import { RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
+import { getEffectiveVoiceVolume } from './useAppSettings'
 
 export type PlayerEmote = 'idle' | 'wave' | 'dance' | 'sit'
 export type HairStyle =
@@ -82,6 +83,12 @@ export interface LocalPlayerTransform {
   avatar: AvatarConfig
   chatText: string
   chatTimestamp: number
+  currentSeatId?: string | null
+  ridingId?: string | null
+  occupiedSlotId?: string | null
+  occupiedAt?: number | null
+  isHoldingRod?: boolean
+  isFishing?: boolean
 }
 
 export interface RemotePlayerState extends LocalPlayerTransform {
@@ -97,8 +104,9 @@ export interface SeatTarget {
 }
 
 export interface ActiveRide {
-  kind: 'carousel' | 'swing'
+  kind: 'carousel' | 'swing' | 'elephant'
   index: number
+  id?: string
 }
 
 interface PositionPacket {
@@ -111,6 +119,12 @@ interface PositionPacket {
   n: string
   e: PlayerEmote
   a?: AvatarConfig
+  currentSeatId?: string | null
+  ridingId?: string | null
+  occupiedSlotId?: string | null
+  occupiedAt?: number | null
+  isHoldingRod?: boolean
+  isFishing?: boolean
 }
 
 interface ChatPacket {
@@ -151,6 +165,37 @@ export const localPlayerState: LocalPlayerTransform = {
   avatar: { ...DEFAULT_AVATAR },
   chatText: '',
   chatTimestamp: 0,
+  currentSeatId: null,
+  ridingId: null,
+  occupiedSlotId: null,
+  occupiedAt: null,
+  isHoldingRod: false,
+  isFishing: false,
+}
+
+export let localPlayerIdentity = ''
+
+let occupancyNoticeText: string | null = null
+const occupancyNoticeListeners = new Set<(text: string | null) => void>()
+let occupancyNoticeTimer: number | null = null
+
+export function showOccupancyNotice(text = 'มีคนนั่งอยู่') {
+  occupancyNoticeText = text
+  occupancyNoticeListeners.forEach((fn) => fn(text))
+  if (occupancyNoticeTimer !== null) window.clearTimeout(occupancyNoticeTimer)
+  occupancyNoticeTimer = window.setTimeout(() => {
+    occupancyNoticeText = null
+    occupancyNoticeTimer = null
+    occupancyNoticeListeners.forEach((fn) => fn(null))
+  }, 2000)
+}
+
+export function subscribeOccupancyNotice(listener: (text: string | null) => void): () => void {
+  occupancyNoticeListeners.add(listener)
+  listener(occupancyNoticeText)
+  return () => {
+    occupancyNoticeListeners.delete(listener)
+  }
 }
 
 // Pending seat teleport consumed by PlayerCharacter inside useFrame
@@ -159,10 +204,90 @@ export function setPendingSeatTarget(target: SeatTarget | null) {
   pendingSeatTarget = target
 }
 
-// Active moving ride (carousel horse / swing) cleared when stepping off or moving
+// Active moving ride (carousel horse / swing / elephant) cleared when stepping off or moving
 export let activeRide: ActiveRide | null = null
 export function setActiveRide(ride: ActiveRide | null) {
   activeRide = ride
+}
+
+export function setLocalSeatId(seatId: string | null) {
+  if (localPlayerState.currentSeatId === seatId && localPlayerState.occupiedSlotId === seatId) return
+  localPlayerState.currentSeatId = seatId
+  localPlayerState.occupiedSlotId = seatId
+  localPlayerState.occupiedAt = seatId ? Date.now() : null
+  if (seatId) localPlayerState.ridingId = null
+  notifyLocalUiListeners()
+}
+
+export function setLocalRidingId(ridingId: string | null) {
+  if (localPlayerState.ridingId === ridingId && localPlayerState.occupiedSlotId === ridingId) return
+  localPlayerState.ridingId = ridingId
+  localPlayerState.occupiedSlotId = ridingId
+  localPlayerState.occupiedAt = ridingId ? Date.now() : null
+  if (ridingId) localPlayerState.currentSeatId = null
+  notifyLocalUiListeners()
+}
+
+export function clearLocalOccupancy() {
+  const changed =
+    localPlayerState.currentSeatId !== null ||
+    localPlayerState.ridingId !== null ||
+    localPlayerState.occupiedSlotId !== null ||
+    localPlayerState.occupiedAt !== null ||
+    activeRide !== null
+  localPlayerState.currentSeatId = null
+  localPlayerState.ridingId = null
+  localPlayerState.occupiedSlotId = null
+  localPlayerState.occupiedAt = null
+  activeRide = null
+  if (changed) notifyLocalUiListeners()
+}
+
+/**
+ * Unified single-occupancy check across all seats, rides, elephants, and campfire logs.
+ */
+export function isSlotOccupied(
+  slotId: string,
+  otherPlayers: Iterable<RemotePlayerState> = remotePlayersMap.values(),
+  myId: string = localPlayerIdentity,
+): boolean {
+  for (const player of otherPlayers) {
+    if (myId && player.identity === myId) continue
+    if (
+      player.occupiedSlotId === slotId ||
+      player.currentSeatId === slotId ||
+      player.ridingId === slotId
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+export function isSeatOccupiedByOther(seatId: string): boolean {
+  return isSlotOccupied(seatId)
+}
+
+export function isRidingOccupiedByOther(ridingId: string): boolean {
+  return isSlotOccupied(ridingId)
+}
+
+export function setLocalFishingState(isHoldingRod: boolean, isFishing: boolean) {
+  if (
+    localPlayerState.isHoldingRod === isHoldingRod &&
+    localPlayerState.isFishing === isFishing
+  ) {
+    return
+  }
+  localPlayerState.isHoldingRod = isHoldingRod
+  localPlayerState.isFishing = isFishing
+  notifyLocalUiListeners()
+}
+
+// Live bobber world target used to orient the local player toward the cast point
+export let activeBobberTarget: { x: number; y: number; z: number } | null = null
+export function setActiveBobberTarget(target: { x: number; y: number; z: number } | null) {
+  activeBobberTarget = target
 }
 
 // Virtual touch controls read inside useFrame without triggering re-renders
@@ -314,6 +439,7 @@ export function usePlayerSync() {
 
   useEffect(() => {
     if (!room) return
+    localPlayerIdentity = room.localParticipant.identity
 
     let lastSentX = NaN
     let lastSentY = NaN
@@ -323,6 +449,10 @@ export function usePlayerSync() {
     let lastSentName = ''
     let lastSentEmote: PlayerEmote = 'idle'
     let lastSentAvatarJson = ''
+    let lastSentSlotId: string | null = null
+    let lastSentOccupiedAt: number | null = null
+    let lastSentHoldingRod = false
+    let lastSentFishing = false
     let lastSentAt = 0
 
     sendChatFn = (text: string) => {
@@ -410,6 +540,18 @@ export function usePlayerSync() {
         const avatar: AvatarConfig = raw.a
           ? normalizeAvatar(raw.a)
           : existing?.avatar ?? { ...DEFAULT_AVATAR }
+        const currentSeatId =
+          typeof raw.currentSeatId === 'string' ? raw.currentSeatId : null
+        const ridingId =
+          typeof raw.ridingId === 'string' ? raw.ridingId : null
+        const occupiedSlotId =
+          typeof raw.occupiedSlotId === 'string'
+            ? raw.occupiedSlotId
+            : currentSeatId ?? ridingId ?? null
+        const occupiedAt =
+          typeof raw.occupiedAt === 'number' ? raw.occupiedAt : null
+        const isHoldingRod = typeof raw.isHoldingRod === 'boolean' ? raw.isHoldingRod : false
+        const isFishing = typeof raw.isFishing === 'boolean' ? raw.isFishing : false
         const avatarChanged =
           Boolean(existing) && JSON.stringify(existing?.avatar) !== JSON.stringify(avatar)
 
@@ -425,8 +567,34 @@ export function usePlayerSync() {
           avatar,
           chatText: existing?.chatText ?? '',
           chatTimestamp: existing?.chatTimestamp ?? 0,
+          currentSeatId,
+          ridingId,
+          occupiedSlotId,
+          occupiedAt,
+          isHoldingRod,
+          isFishing,
           lastSeen: Date.now(),
         })
+
+        // Race-condition tie-breaker: if another player claims the exact same slot we hold
+        // and they entered earlier (or same timestamp with lexicographically smaller identity), eject us
+        const mySlot =
+          localPlayerState.occupiedSlotId ??
+          localPlayerState.currentSeatId ??
+          localPlayerState.ridingId ??
+          null
+        if (occupiedSlotId && mySlot && occupiedSlotId === mySlot) {
+          const remoteTs = occupiedAt ?? 0
+          const myTs = localPlayerState.occupiedAt ?? Infinity
+          const myId = room.localParticipant.identity
+          const remoteWins = remoteTs < myTs || (remoteTs === myTs && identity < myId)
+          if (remoteWins) {
+            clearLocalOccupancy()
+            setPendingSeatTarget(null)
+            setLocalEmote('idle')
+            showOccupancyNotice('มีคนนั่งอยู่')
+          }
+        }
 
         if (!existing) {
           notifyRosterListeners()
@@ -454,6 +622,12 @@ export function usePlayerSync() {
       const dz = localPlayerState.z - lastSentZ
       const dr = localPlayerState.rotationY - lastSentR
       const avatarJson = JSON.stringify(localPlayerState.avatar)
+      const seatId = localPlayerState.currentSeatId ?? null
+      const ridingId = localPlayerState.ridingId ?? null
+      const occupiedSlotId = localPlayerState.occupiedSlotId ?? seatId ?? ridingId ?? null
+      const occupiedAt = occupiedSlotId ? (localPlayerState.occupiedAt ?? now) : null
+      const isHoldingRod = Boolean(localPlayerState.isHoldingRod)
+      const isFishing = Boolean(localPlayerState.isFishing)
       const changed =
         Math.abs(dx) > 0.015 ||
         Math.abs(dy) > 0.015 ||
@@ -462,7 +636,11 @@ export function usePlayerSync() {
         localPlayerState.isMoving !== lastSentMoving ||
         localPlayerState.name !== lastSentName ||
         localPlayerState.emote !== lastSentEmote ||
-        avatarJson !== lastSentAvatarJson
+        avatarJson !== lastSentAvatarJson ||
+        occupiedSlotId !== lastSentSlotId ||
+        occupiedAt !== lastSentOccupiedAt ||
+        isHoldingRod !== lastSentHoldingRod ||
+        isFishing !== lastSentFishing
 
       if (changed || now - lastSentAt > HEARTBEAT_MS) {
         const packet: PositionPacket = {
@@ -475,6 +653,12 @@ export function usePlayerSync() {
           n: localPlayerState.name,
           e: localPlayerState.emote,
           a: localPlayerState.avatar,
+          currentSeatId: seatId,
+          ridingId,
+          occupiedSlotId,
+          occupiedAt,
+          isHoldingRod,
+          isFishing,
         }
         const bytes = encoder.encode(JSON.stringify(packet))
         room.localParticipant.publishData(bytes, { reliable: false }).catch(() => {})
@@ -487,6 +671,10 @@ export function usePlayerSync() {
         lastSentName = localPlayerState.name
         lastSentEmote = localPlayerState.emote
         lastSentAvatarJson = avatarJson
+        lastSentSlotId = occupiedSlotId
+        lastSentOccupiedAt = occupiedAt
+        lastSentHoldingRod = isHoldingRod
+        lastSentFishing = isFishing
         lastSentAt = now
       }
 
@@ -499,7 +687,7 @@ export function usePlayerSync() {
         const ry = state.y - localPlayerState.y
         const rz = state.z - localPlayerState.z
         const dist = Math.sqrt(rx * rx + ry * ry + rz * rz)
-        const volume = calcProximityVolume(dist)
+        const volume = calcProximityVolume(dist) * getEffectiveVoiceVolume()
 
         participant.audioTrackPublications.forEach((pub) => {
           if (pub.track && pub.track.kind === Track.Kind.Audio && pub.track instanceof RemoteAudioTrack) {

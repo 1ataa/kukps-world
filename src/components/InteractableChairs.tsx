@@ -2,10 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import {
+  clearLocalOccupancy,
+  isSlotOccupied,
   localPlayerState,
   setLocalEmote,
+  setLocalSeatId,
   setPendingSeatTarget,
+  showOccupancyNotice,
 } from '../hooks/usePlayerSync'
+import { useAppSettings } from '../hooks/useAppSettings'
 
 interface BenchSpot {
   id: string
@@ -29,9 +34,10 @@ const BENCHES: BenchSpot[] = [
   { id: 'b4', pos: [9.8, 0, 5], rotY: -Math.PI / 2 },
 ]
 
-const INTERACT_DISTANCE = 2.4
+const INTERACT_DISTANCE = 2.8
 
 export default function InteractableChairs() {
+  const { isPhotoMode } = useAppSettings()
   const [nearestBenchId, setNearestBenchId] = useState<string | null>(null)
   const nearestSeatRef = useRef<SeatSpot | null>(null)
   const nearestBenchRef = useRef<string | null>(null)
@@ -63,6 +69,7 @@ export default function InteractableChairs() {
     let bestDist = INTERACT_DISTANCE
 
     for (const seat of seats) {
+      if (isSlotOccupied(seat.id)) continue
       const dx = localPlayerState.x - seat.x
       const dz = localPlayerState.z - seat.z
       const dist = Math.sqrt(dx * dx + dz * dz)
@@ -81,11 +88,18 @@ export default function InteractableChairs() {
   })
 
   const toggleSitOnSeat = (seat: SeatSpot) => {
-    if (localPlayerState.emote === 'sit') {
+    if (localPlayerState.emote === 'sit' || localPlayerState.currentSeatId) {
+      clearLocalOccupancy()
       setLocalEmote('idle')
       setPendingSeatTarget(null)
       return
     }
+    if (isSlotOccupied(seat.id)) {
+      showOccupancyNotice('มีคนนั่งอยู่')
+      return
+    }
+    clearLocalOccupancy()
+    setLocalSeatId(seat.id)
     setPendingSeatTarget({
       x: seat.x,
       y: seat.y,
@@ -96,13 +110,19 @@ export default function InteractableChairs() {
   }
 
   const handleBenchInteract = (benchId: string) => {
-    if (localPlayerState.emote === 'sit') {
+    if (localPlayerState.emote === 'sit' || localPlayerState.currentSeatId) {
+      clearLocalOccupancy()
       setLocalEmote('idle')
       setPendingSeatTarget(null)
       return
     }
-    const benchSeats = seats.filter((s) => s.benchId === benchId)
-    if (benchSeats.length === 0) return
+    const benchSeats = seats.filter(
+      (s) => s.benchId === benchId && !isSlotOccupied(s.id),
+    )
+    if (benchSeats.length === 0) {
+      showOccupancyNotice('มีคนนั่งอยู่')
+      return
+    }
     let best = benchSeats[0]
     let bestDist = Infinity
     for (const s of benchSeats) {
@@ -119,10 +139,18 @@ export default function InteractableChairs() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
-      if (e.code !== 'KeyE') return
+      if (e.defaultPrevented || e.code !== 'KeyE') return
 
+      if (localPlayerState.currentSeatId?.startsWith('b')) {
+        e.preventDefault()
+        clearLocalOccupancy()
+        setLocalEmote('idle')
+        setPendingSeatTarget(null)
+        return
+      }
       const seat = nearestSeatRef.current
       if (!seat) return
+      e.preventDefault()
       toggleSitOnSeat(seat)
     }
 
@@ -161,7 +189,11 @@ export default function InteractableChairs() {
               <meshStandardMaterial color="#6e7f72" roughness={0.7} />
             </mesh>
 
-            {isNear && (
+            {!isPhotoMode &&
+              isNear &&
+              localPlayerState.emote !== 'sit' &&
+              !localPlayerState.currentSeatId &&
+              !localPlayerState.ridingId && (
               <Html
                 position={[0, 1.45, 0]}
                 center
@@ -191,7 +223,7 @@ export default function InteractableChairs() {
                     cursor: 'pointer',
                   }}
                 >
-                  [E] {localPlayerState.emote === 'sit' ? 'ลุก' : 'นั่ง'}
+                  [E] นั่ง
                 </div>
               </Html>
             )}

@@ -111,8 +111,11 @@
   right: 16px;
   z-index: 200;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: flex-start;
   gap: 8px;
+  max-width: calc(100vw - 24px);
 }
 
 .wardrobe-hud {
@@ -307,4 +310,13 @@
 
 .elephant-float-emote {
   animation: elephant-float 1.8s ease-out forwards;
+}
+
+.app-shell.photo-mode-active .voice-hud {
+  display: none !important;
+}
+
+.app-shell.photo-mode-active .top-right-hud {
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
 }
