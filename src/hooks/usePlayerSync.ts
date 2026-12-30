@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
-import { RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
+import { ConnectionState, RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
 import { appSettings, subscribeAppSettings } from './useAppSettings'
 
 export type PlayerEmote = 'idle' | 'wave' | 'dance' | 'sit'
@@ -330,7 +330,17 @@ const giftGiveListeners = new Set<GiftGiveListener>()
 
 let sendChatFn: ((text: string) => void) | null = null
 let sendBoardGameFn: ((packet: BoardGamePacket) => void) | null = null
-let sendGiftGiveFn: ((packet: GiftGivePacket) => void) | null = null
+let sendGiftGiveFn: ((packet: GiftGivePacket) => Promise<boolean>) | null = null
+let flushPosNowFn: (() => void) | null = null
+let getLiveIdentityFn: (() => string) | null = null
+
+export function getLocalIdentity(): string {
+  return getLiveIdentityFn?.() || localPlayerIdentity
+}
+
+export function flushLocalStateNow() {
+  flushPosNowFn?.()
+}
 
 function notifyRosterListeners() {
   rosterListeners.forEach((listener) => listener())
@@ -396,23 +406,33 @@ export function subscribeGiftGive(listener: GiftGiveListener): () => void {
   }
 }
 
-export function sendGiftGivePacket(
+export async function sendGiftGivePacket(
   packet: Omit<GiftGivePacket, 'type' | 'sentAt' | 'fromId' | 'fromName'>,
-) {
+): Promise<boolean> {
+  if (!sendGiftGiveFn) return false
+  const fromId = getLocalIdentity()
+  if (!fromId) return false
   const full: GiftGivePacket = {
     type: 'gift_give',
     ...packet,
-    fromId: localPlayerIdentity,
+    fromId,
     fromName: localPlayerState.name || 'ผู้เล่น',
     sentAt: Date.now(),
   }
-  sendGiftGiveFn?.(full)
+  return sendGiftGiveFn(full)
 }
 
 export function setLocalHeldItemId(itemId: string | null) {
-  if (localPlayerState.heldItemId === itemId) return
+  const changed = localPlayerState.heldItemId !== itemId
   localPlayerState.heldItemId = itemId
-  notifyLocalUiListeners()
+  if (itemId) {
+    localPlayerState.isHoldingRod = false
+    localPlayerState.isFishing = false
+  }
+  if (changed) {
+    notifyLocalUiListeners()
+    flushLocalStateNow()
+  }
 }
 
 export function getRemotePlayerIds(): string[] {
@@ -489,7 +509,16 @@ export function usePlayerSync() {
 
   useEffect(() => {
     if (!room) return
-    localPlayerIdentity = room.localParticipant.identity
+    const syncIdentity = () => {
+      if (room.localParticipant?.identity) {
+        localPlayerIdentity = room.localParticipant.identity
+      }
+    }
+    syncIdentity()
+    getLiveIdentityFn = () => {
+      syncIdentity()
+      return room.localParticipant?.identity || localPlayerIdentity
+    }
 
     let lastSentX = NaN
     let lastSentY = NaN
@@ -522,12 +551,92 @@ export function usePlayerSync() {
       room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
     }
 
-    sendGiftGiveFn = (packet: GiftGivePacket) => {
-      const bytes = encoder.encode(JSON.stringify(packet))
-      room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
+    sendGiftGiveFn = async (packet: GiftGivePacket): Promise<boolean> => {
+      if (room.state !== ConnectionState.Connected) return false
+      try {
+        const bytes = encoder.encode(JSON.stringify(packet))
+        await room.localParticipant.publishData(bytes, { reliable: true })
+        return true
+      } catch {
+        return false
+      }
     }
 
+    const publishPosNow = (force = false) => {
+      syncIdentity()
+      if (room.state !== ConnectionState.Connected) return
+      const now = Date.now()
+      const dx = localPlayerState.x - lastSentX
+      const dy = localPlayerState.y - lastSentY
+      const dz = localPlayerState.z - lastSentZ
+      const dr = localPlayerState.rotationY - lastSentR
+      const avatarJson = JSON.stringify(localPlayerState.avatar)
+      const seatId = localPlayerState.currentSeatId ?? null
+      const ridingId = localPlayerState.ridingId ?? null
+      const occupiedSlotId = localPlayerState.occupiedSlotId ?? seatId ?? ridingId ?? null
+      const occupiedAt = occupiedSlotId ? (localPlayerState.occupiedAt ?? now) : null
+      const isHoldingRod = Boolean(localPlayerState.isHoldingRod)
+      const isFishing = Boolean(localPlayerState.isFishing)
+      const heldItemId = localPlayerState.heldItemId ?? null
+      const changed =
+        force ||
+        Math.abs(dx) > 0.015 ||
+        Math.abs(dy) > 0.015 ||
+        Math.abs(dz) > 0.015 ||
+        Math.abs(dr) > 0.02 ||
+        localPlayerState.isMoving !== lastSentMoving ||
+        localPlayerState.name !== lastSentName ||
+        localPlayerState.emote !== lastSentEmote ||
+        avatarJson !== lastSentAvatarJson ||
+        occupiedSlotId !== lastSentSlotId ||
+        occupiedAt !== lastSentOccupiedAt ||
+        isHoldingRod !== lastSentHoldingRod ||
+        isFishing !== lastSentFishing ||
+        heldItemId !== lastSentHeldItemId
+
+      if (changed || now - lastSentAt > HEARTBEAT_MS) {
+        const packet: PositionPacket = {
+          type: 'pos',
+          x: Math.round(localPlayerState.x * 100) / 100,
+          y: Math.round(localPlayerState.y * 100) / 100,
+          z: Math.round(localPlayerState.z * 100) / 100,
+          r: Math.round(localPlayerState.rotationY * 100) / 100,
+          m: localPlayerState.isMoving,
+          n: localPlayerState.name,
+          e: localPlayerState.emote,
+          a: localPlayerState.avatar,
+          currentSeatId: seatId,
+          ridingId,
+          occupiedSlotId,
+          occupiedAt,
+          isHoldingRod,
+          isFishing,
+          heldItemId,
+        }
+        const bytes = encoder.encode(JSON.stringify(packet))
+        room.localParticipant.publishData(bytes, { reliable: false }).catch(() => {})
+
+        lastSentX = localPlayerState.x
+        lastSentY = localPlayerState.y
+        lastSentZ = localPlayerState.z
+        lastSentR = localPlayerState.rotationY
+        lastSentMoving = localPlayerState.isMoving
+        lastSentName = localPlayerState.name
+        lastSentEmote = localPlayerState.emote
+        lastSentAvatarJson = avatarJson
+        lastSentSlotId = occupiedSlotId
+        lastSentOccupiedAt = occupiedAt
+        lastSentHoldingRod = isHoldingRod
+        lastSentFishing = isFishing
+        lastSentHeldItemId = heldItemId
+        lastSentAt = now
+      }
+    }
+
+    flushPosNowFn = () => publishPosNow(true)
+
     const handleDataReceived = (payload: Uint8Array, participant?: { identity: string }) => {
+      syncIdentity()
       const identity = participant?.identity
       if (!identity || identity === room.localParticipant.identity) return
 
@@ -713,6 +822,12 @@ export function usePlayerSync() {
       }
     }
 
+    const handleConnected = () => {
+      syncIdentity()
+      publishPosNow(true)
+    }
+
+    room.on(RoomEvent.Connected, handleConnected)
     room.on(RoomEvent.DataReceived, handleDataReceived)
     room.on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
     room.on(RoomEvent.TrackSubscribed, applyAllRemoteVoiceVolumes)
@@ -725,72 +840,7 @@ export function usePlayerSync() {
     applyAllRemoteVoiceVolumes()
 
     const timerId = window.setInterval(() => {
-      const now = Date.now()
-      const dx = localPlayerState.x - lastSentX
-      const dy = localPlayerState.y - lastSentY
-      const dz = localPlayerState.z - lastSentZ
-      const dr = localPlayerState.rotationY - lastSentR
-      const avatarJson = JSON.stringify(localPlayerState.avatar)
-      const seatId = localPlayerState.currentSeatId ?? null
-      const ridingId = localPlayerState.ridingId ?? null
-      const occupiedSlotId = localPlayerState.occupiedSlotId ?? seatId ?? ridingId ?? null
-      const occupiedAt = occupiedSlotId ? (localPlayerState.occupiedAt ?? now) : null
-      const isHoldingRod = Boolean(localPlayerState.isHoldingRod)
-      const isFishing = Boolean(localPlayerState.isFishing)
-      const heldItemId = localPlayerState.heldItemId ?? null
-      const changed =
-        Math.abs(dx) > 0.015 ||
-        Math.abs(dy) > 0.015 ||
-        Math.abs(dz) > 0.015 ||
-        Math.abs(dr) > 0.02 ||
-        localPlayerState.isMoving !== lastSentMoving ||
-        localPlayerState.name !== lastSentName ||
-        localPlayerState.emote !== lastSentEmote ||
-        avatarJson !== lastSentAvatarJson ||
-        occupiedSlotId !== lastSentSlotId ||
-        occupiedAt !== lastSentOccupiedAt ||
-        isHoldingRod !== lastSentHoldingRod ||
-        isFishing !== lastSentFishing ||
-        heldItemId !== lastSentHeldItemId
-
-      if (changed || now - lastSentAt > HEARTBEAT_MS) {
-        const packet: PositionPacket = {
-          type: 'pos',
-          x: Math.round(localPlayerState.x * 100) / 100,
-          y: Math.round(localPlayerState.y * 100) / 100,
-          z: Math.round(localPlayerState.z * 100) / 100,
-          r: Math.round(localPlayerState.rotationY * 100) / 100,
-          m: localPlayerState.isMoving,
-          n: localPlayerState.name,
-          e: localPlayerState.emote,
-          a: localPlayerState.avatar,
-          currentSeatId: seatId,
-          ridingId,
-          occupiedSlotId,
-          occupiedAt,
-          isHoldingRod,
-          isFishing,
-          heldItemId,
-        }
-        const bytes = encoder.encode(JSON.stringify(packet))
-        room.localParticipant.publishData(bytes, { reliable: false }).catch(() => {})
-
-        lastSentX = localPlayerState.x
-        lastSentY = localPlayerState.y
-        lastSentZ = localPlayerState.z
-        lastSentR = localPlayerState.rotationY
-        lastSentMoving = localPlayerState.isMoving
-        lastSentName = localPlayerState.name
-        lastSentEmote = localPlayerState.emote
-        lastSentAvatarJson = avatarJson
-        lastSentSlotId = occupiedSlotId
-        lastSentOccupiedAt = occupiedAt
-        lastSentHoldingRod = isHoldingRod
-        lastSentFishing = isFishing
-        lastSentHeldItemId = heldItemId
-        lastSentAt = now
-      }
-
+      publishPosNow(false)
       // Apply proximity + Settings voice volume to every remote participant's audio track via Web Audio GainNode
       applyAllRemoteVoiceVolumes()
     }, SYNC_INTERVAL_MS)
@@ -799,8 +849,11 @@ export function usePlayerSync() {
       sendChatFn = null
       sendBoardGameFn = null
       sendGiftGiveFn = null
+      flushPosNowFn = null
+      getLiveIdentityFn = null
       unsubSettings()
       window.clearInterval(timerId)
+      room.off(RoomEvent.Connected, handleConnected)
       room.off(RoomEvent.DataReceived, handleDataReceived)
       room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
       room.off(RoomEvent.TrackSubscribed, applyAllRemoteVoiceVolumes)

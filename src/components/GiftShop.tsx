@@ -4,7 +4,7 @@ import { Html } from '@react-three/drei'
 import { Gift, Heart, X } from 'lucide-react'
 import type * as THREE from 'three'
 import {
-  localPlayerIdentity,
+  getLocalIdentity,
   localPlayerState,
   remotePlayersMap,
   sendGiftGivePacket,
@@ -446,10 +446,12 @@ export function GiftInteractionHud() {
   // Receive gifts sent to us over the existing LiveKit DataChannel
   useEffect(() => {
     return subscribeGiftGive((pkt) => {
-      if (!localPlayerIdentity || pkt.toId !== localPlayerIdentity) return
+      const myId = getLocalIdentity()
+      if (!myId || pkt.toId !== myId) return
       if (seenGiftIdsRef.current.has(pkt.giftId)) return
       seenGiftIdsRef.current.add(pkt.giftId)
       receiveGiftItem(pkt.itemId, pkt.itemName, pkt.fromName)
+      setLocalHeldItemId(pkt.itemId)
     })
   }, [])
 
@@ -460,10 +462,11 @@ export function GiftInteractionHud() {
         setNearestTarget(null)
         return
       }
+      const myId = getLocalIdentity()
       let best: { id: string; name: string } | null = null
       let bestDist = 3.0
       for (const p of remotePlayersMap.values()) {
-        if (localPlayerIdentity && p.identity === localPlayerIdentity) continue
+        if (myId && p.identity === myId) continue
         const d = Math.hypot(p.x - localPlayerState.x, p.z - localPlayerState.z)
         if (d <= bestDist) {
           bestDist = d
@@ -477,24 +480,41 @@ export function GiftInteractionHud() {
     return () => window.clearInterval(id)
   }, [])
 
-  const handleGiveGift = () => {
+  const sendingRef = useRef(false)
+
+  const handleGiveGift = async () => {
     const now = Date.now()
-    if (now < cooldownUntilRef.current) return
+    if (sendingRef.current || now < cooldownUntilRef.current) return
     const itemId = economyState.heldItemId
     if (!itemId || !nearestTarget) return
     const gift = getGiftDef(itemId)
     const itemName = gift?.name ?? itemId
+    const myId = getLocalIdentity()
+    if (!myId) {
+      showGiftNotice('ส่งไม่สำเร็จ กรุณาลองใหม่')
+      return
+    }
 
-    if (!consumeGiftForGiving(itemId)) return
-    cooldownUntilRef.current = now + 1200
+    sendingRef.current = true
+    try {
+      const ok = await sendGiftGivePacket({
+        giftId: `${myId}-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        toId: nearestTarget.id,
+        itemId,
+        itemName,
+      })
+      if (!ok) {
+        showGiftNotice('ส่งไม่สำเร็จ กรุณาลองใหม่')
+        return
+      }
 
-    sendGiftGivePacket({
-      giftId: `${localPlayerIdentity || 'local'}-${now}-${Math.random().toString(36).slice(2, 7)}`,
-      toId: nearestTarget.id,
-      itemId,
-      itemName,
-    })
-    showGiftNotice(`🎁 มอบ ${itemName} ให้ ${nearestTarget.name} แล้ว!`)
+      consumeGiftForGiving(itemId)
+      setLocalHeldItemId(null)
+      cooldownUntilRef.current = Date.now() + 1200
+      showGiftNotice(`🎁 มอบ ${itemName} ให้ ${nearestTarget.name} แล้ว!`)
+    } finally {
+      sendingRef.current = false
+    }
   }
 
   useEffect(() => {
@@ -503,7 +523,7 @@ export function GiftInteractionHud() {
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       if (e.code === 'KeyG' && economyState.heldItemId && nearestTarget && !isPhotoMode) {
         e.preventDefault()
-        handleGiveGift()
+        void handleGiveGift()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -522,7 +542,7 @@ export function GiftInteractionHud() {
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
-            handleGiveGift()
+            void handleGiveGift()
           }}
           style={{
             position: 'fixed',
