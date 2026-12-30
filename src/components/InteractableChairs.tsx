@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import {
   SEAT_INTERACT_RANGE,
@@ -11,6 +10,7 @@ import {
   setLocalSeatId,
   setPendingSeatTarget,
   showOccupancyNotice,
+  useLocalOccupied,
 } from '../hooks/usePlayerSync'
 import { useAppSettings } from '../hooks/useAppSettings'
 
@@ -40,6 +40,7 @@ const INTERACT_DISTANCE = SEAT_INTERACT_RANGE
 
 export default function InteractableChairs() {
   const { isPhotoMode } = useAppSettings()
+  const isOccupied = useLocalOccupied()
   const [nearestBenchId, setNearestBenchId] = useState<string | null>(null)
   const nearestSeatRef = useRef<SeatSpot | null>(null)
   const nearestBenchRef = useRef<string | null>(null)
@@ -66,28 +67,33 @@ export default function InteractableChairs() {
     return list
   }, [])
 
-  useFrame(() => {
-    let closestSeat: SeatSpot | null = null
-    let bestDist = INTERACT_DISTANCE
+  useEffect(() => {
+    const checkNearest = () => {
+      let closestSeat: SeatSpot | null = null
+      let bestDist = INTERACT_DISTANCE
 
-    for (const seat of seats) {
-      if (isSlotOccupied(seat.id)) continue
-      const dx = localPlayerState.x - seat.x
-      const dz = localPlayerState.z - seat.z
-      const dist = Math.sqrt(dx * dx + dz * dz)
-      if (dist < bestDist) {
-        bestDist = dist
-        closestSeat = seat
+      for (const seat of seats) {
+        if (isSlotOccupied(seat.id)) continue
+        const dx = localPlayerState.x - seat.x
+        const dz = localPlayerState.z - seat.z
+        const dist = Math.hypot(dx, dz)
+        if (dist <= bestDist) {
+          bestDist = dist
+          closestSeat = seat
+        }
+      }
+
+      nearestSeatRef.current = closestSeat
+      const nextBenchId = closestSeat ? closestSeat.benchId : null
+      if (nextBenchId !== nearestBenchRef.current) {
+        nearestBenchRef.current = nextBenchId
+        setNearestBenchId(nextBenchId)
       }
     }
-
-    nearestSeatRef.current = closestSeat
-    const nextBenchId = closestSeat ? closestSeat.benchId : null
-    if (nextBenchId !== nearestBenchRef.current) {
-      nearestBenchRef.current = nextBenchId
-      setNearestBenchId(nextBenchId)
-    }
-  })
+    checkNearest()
+    const id = window.setInterval(checkNearest, 150)
+    return () => window.clearInterval(id)
+  }, [seats])
 
   const toggleSitOnSeat = (seat: SeatSpot) => {
     if (localPlayerState.emote === 'sit' || localPlayerState.currentSeatId) {
@@ -204,11 +210,7 @@ export default function InteractableChairs() {
               <meshStandardMaterial color="#6e7f72" roughness={0.7} />
             </mesh>
 
-            {!isPhotoMode &&
-              isNear &&
-              localPlayerState.emote !== 'sit' &&
-              !localPlayerState.currentSeatId &&
-              !localPlayerState.ridingId && (
+            {!isPhotoMode && isNear && !isOccupied && (
               <Html
                 position={[0, 1.45, 0]}
                 center
@@ -218,24 +220,11 @@ export default function InteractableChairs() {
                 <div
                   role="button"
                   tabIndex={0}
+                  className="scene-html-pill"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation()
                     handleBenchInteract(bench.id)
-                  }}
-                  style={{
-                    width: 'max-content',
-                    padding: '4px 11px',
-                    borderRadius: 999,
-                    background: 'rgba(255, 255, 255, 0.94)',
-                    border: '1px solid rgba(5, 150, 105, 0.4)',
-                    color: '#059669',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    whiteSpace: 'nowrap',
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-                    pointerEvents: 'auto',
-                    cursor: 'pointer',
                   }}
                 >
                   [E] นั่ง

@@ -33,25 +33,25 @@ export function MoneyBadge() {
     <div
       title="เงินของคุณ"
       style={{
-        height: 36,
-        padding: '0 12px',
+        height: 24,
+        padding: '0 9px',
         borderRadius: 999,
-        border: '1px solid rgba(245, 158, 11, 0.45)',
-        background: 'rgba(255, 252, 240, 0.92)',
+        border: '1px solid rgba(251, 191, 36, 0.35)',
+        background: 'rgba(15, 23, 42, 0.48)',
         backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
-        color: '#b45309',
-        fontSize: 12.5,
-        fontWeight: 800,
+        color: '#fde68a',
+        fontSize: 11,
+        fontWeight: 700,
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 5,
-        boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
+        gap: 4,
+        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
         whiteSpace: 'nowrap',
         flexShrink: 0,
       }}
     >
-      <span aria-hidden="true">💰</span>
+      <Coins size={12} />
       <span>{eco.money.toLocaleString()} ฿</span>
     </div>
   )
@@ -63,46 +63,37 @@ export function InventoryButton() {
   return (
     <button
       type="button"
-      onClick={() => setInventoryOpen(!eco.inventoryOpen)}
-      style={{
-        height: 36,
-        padding: '0 12px',
-        borderRadius: 999,
-        border: eco.inventoryOpen ? '1.5px solid #059669' : '1px solid rgba(16, 185, 129, 0.45)',
-        background: eco.inventoryOpen ? 'rgba(236, 253, 245, 0.96)' : 'rgba(255, 255, 255, 0.88)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
-        color: '#047857',
-        fontSize: 12,
-        fontWeight: 700,
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 5,
-        cursor: 'pointer',
-        boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
-        whiteSpace: 'nowrap',
-        flexShrink: 0,
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        setInventoryOpen(!eco.inventoryOpen)
       }}
+      aria-label="กระเป๋า"
+      title="กระเป๋า"
+      className={`hud-icon-btn${eco.inventoryOpen ? ' active' : ''}`}
     >
       <Backpack size={15} />
-      <span>กระเป๋า</span>
       {totalItems > 0 && (
         <span
           style={{
-            minWidth: 18,
-            height: 18,
-            padding: '0 5px',
+            position: 'absolute',
+            top: -3,
+            right: -3,
+            minWidth: 15,
+            height: 15,
+            padding: '0 4px',
             borderRadius: 999,
-            background: '#059669',
+            background: 'rgba(52, 168, 130, 0.95)',
             color: '#fff',
-            fontSize: 10.5,
+            fontSize: 9.5,
             fontWeight: 800,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
+            border: '1px solid rgba(15, 23, 42, 0.5)',
           }}
         >
-          {totalItems}
+          {totalItems > 99 ? '99' : totalItems}
         </span>
       )}
     </button>

@@ -12,6 +12,7 @@ import {
   setLocalSeatId,
   setPendingSeatTarget,
   showOccupancyNotice,
+  useLocalOccupied,
 } from '../hooks/usePlayerSync'
 import { useAppSettings } from '../hooks/useAppSettings'
 
@@ -659,6 +660,7 @@ function CozyCabin() {
 
 function CampfireAndLogs() {
   const { isPhotoMode } = useAppSettings()
+  const isOccupied = useLocalOccupied()
   const flame1Ref = useRef<THREE.Mesh>(null)
   const flame2Ref = useRef<THREE.Mesh>(null)
   const lightRef = useRef<THREE.PointLight>(null)
@@ -686,23 +688,28 @@ function CampfireAndLogs() {
     if (lightRef.current) {
       lightRef.current.intensity = 2.2 + Math.sin(t * 8.5) * 0.35
     }
-
-    let closest: LogSeat | null = null
-    let bestDist = SEAT_INTERACT_RANGE
-    for (const log of CAMPFIRE_LOGS) {
-      if (isSlotOccupied(log.id)) continue
-      const d = Math.hypot(localPlayerState.x - log.x, localPlayerState.z - log.z)
-      if (d <= bestDist) {
-        bestDist = d
-        closest = log
-      }
-    }
-    nearestLogRef.current = closest
-    const nextId = closest?.id ?? null
-    if (nextId !== nearestLogId) {
-      setNearestLogId(nextId)
-    }
   })
+
+  useEffect(() => {
+    const checkNearest = () => {
+      let closest: LogSeat | null = null
+      let bestDist = SEAT_INTERACT_RANGE
+      for (const log of CAMPFIRE_LOGS) {
+        if (isSlotOccupied(log.id)) continue
+        const d = Math.hypot(localPlayerState.x - log.x, localPlayerState.z - log.z)
+        if (d <= bestDist) {
+          bestDist = d
+          closest = log
+        }
+      }
+      nearestLogRef.current = closest
+      const nextId = closest?.id ?? null
+      setNearestLogId((prev) => (prev === nextId ? prev : nextId))
+    }
+    checkNearest()
+    const id = window.setInterval(checkNearest, 150)
+    return () => window.clearInterval(id)
+  }, [])
 
   const toggleSitOnLog = (log: LogSeat) => {
     if (localPlayerState.currentSeatId === log.id) {
@@ -827,11 +834,7 @@ function CampfireAndLogs() {
               <meshStandardMaterial color="#e5c79e" roughness={0.9} flatShading />
             </mesh>
 
-            {!isPhotoMode &&
-              isNear &&
-              localPlayerState.emote !== 'sit' &&
-              !localPlayerState.currentSeatId &&
-              !localPlayerState.ridingId && (
+            {!isPhotoMode && isNear && !isOccupied && (
               <Html
                 position={[0, 1.05, 0]}
                 center
@@ -841,22 +844,11 @@ function CampfireAndLogs() {
                 <div
                   role="button"
                   tabIndex={0}
+                  className="scene-html-pill"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation()
                     toggleSitOnLog(log)
-                  }}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: 999,
-                    background: 'rgba(255, 252, 248, 0.94)',
-                    border: '1px solid rgba(234, 88, 12, 0.45)',
-                    color: '#c2410c',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    whiteSpace: 'nowrap',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.14)',
-                    cursor: 'pointer',
                   }}
                 >
                   [E] นั่งขอนไม้

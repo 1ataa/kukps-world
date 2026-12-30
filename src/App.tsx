@@ -1198,28 +1198,15 @@ function PlayerCharacter() {
       {/* Name Tag */}
       {htmlReady && !isPhotoMode && (
         <Html
-          position={[0, 2.52, 0]}
+          position={[0, 2.5, 0]}
           center
-          distanceFactor={10}
+          distanceFactor={9.5}
           occlude={false}
           zIndexRange={[100, 0]}
           wrapperClass="html-pass-through"
           style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
         >
-          <div
-            style={{
-              display: 'inline-block',
-              padding: '2px 10px',
-              borderRadius: 999,
-              background: 'rgba(255, 255, 255, 0.92)',
-              color: '#059669',
-              fontSize: 12,
-              fontWeight: 700,
-              whiteSpace: 'nowrap',
-              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
-              pointerEvents: 'none',
-            }}
-          >
+          <div className="scene-name-tag">
             {playerName || 'ผู้เล่น'}
           </div>
         </Html>
@@ -1228,29 +1215,29 @@ function PlayerCharacter() {
       {/* Speech Bubble */}
       {htmlReady && !isPhotoMode && bubbleText && (
         <Html
-          position={[0, 3.15, 0]}
+          position={[0, 3.05, 0]}
           center
-          distanceFactor={10}
+          distanceFactor={9.5}
           wrapperClass="html-pass-through"
           style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
         >
-          <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 180 }}>
+          <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 168 }}>
             <div
               style={{
                 width: 'max-content',
-                maxWidth: 180,
-                padding: '6px 12px',
-                borderRadius: 12,
-                background: 'rgba(255, 255, 255, 0.96)',
-                border: '1px solid rgba(5, 150, 105, 0.25)',
-                color: '#1f2937',
-                fontSize: 12,
+                maxWidth: 168,
+                padding: '4px 10px',
+                borderRadius: 10,
+                background: 'rgba(18, 25, 34, 0.72)',
+                border: '1px solid rgba(255, 255, 255, 0.16)',
+                color: '#f1f5f9',
+                fontSize: 11.5,
                 fontWeight: 500,
-                lineHeight: 1.35,
+                lineHeight: 1.32,
                 textAlign: 'center',
                 whiteSpace: 'normal',
                 overflowWrap: 'anywhere',
-                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.14)',
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.16)',
               }}
             >
               {bubbleText}
@@ -1259,12 +1246,12 @@ function PlayerCharacter() {
               style={{
                 position: 'absolute',
                 left: '50%',
-                bottom: -5,
-                width: 8,
-                height: 8,
-                background: 'rgba(255, 255, 255, 0.96)',
-                borderRight: '1px solid rgba(5, 150, 105, 0.25)',
-                borderBottom: '1px solid rgba(5, 150, 105, 0.25)',
+                bottom: -4,
+                width: 7,
+                height: 7,
+                background: 'rgba(18, 25, 34, 0.72)',
+                borderRight: '1px solid rgba(255, 255, 255, 0.16)',
+                borderBottom: '1px solid rgba(255, 255, 255, 0.16)',
                 transform: 'translateX(-50%) rotate(45deg)',
               }}
             />
@@ -1343,8 +1330,11 @@ export default function App() {
 
       {!isPhotoMode && (
         <>
-          <div className="hud-badge">
-            <p className="hud-subtitle">สระพระพิรุณ &amp; ถนนชมพูพันธุ์ทิพย์</p>
+          <div className="top-left-hud">
+            <div className="hud-badge">
+              <p className="hud-subtitle">สระพระพิรุณ &amp; ถนนชมพูพันธุ์ทิพย์</p>
+            </div>
+            <MoneyBadge />
           </div>
 
           <div className="hud-controls">
@@ -1377,15 +1367,16 @@ export default function App() {
       {!isPhotoMode && <BottomHud />}
 
       <div className="top-right-hud">
+        {/* Keep VoiceChat mounted so LiveKit stays connected during Photo Mode; hidden via CSS */}
+        <VoiceChat />
         {!isPhotoMode && (
           <>
-            <MoneyBadge />
             <InventoryButton />
-            <SettingsButtonAndPopover />
             <WardrobeModal />
           </>
         )}
         <PhotoModeButton />
+        {!isPhotoMode && <SettingsButtonAndPopover />}
       </div>
 
       {!isPhotoMode && (
@@ -1404,9 +1395,6 @@ export default function App() {
 
       {/* Keep GiftInteractionHud mounted so incoming gifts are always received even in Photo Mode */}
       <GiftInteractionHud />
-
-      {/* Keep VoiceChat mounted so LiveKit stays connected during Photo Mode; hidden via CSS */}
-      <VoiceChat />
     </div>
   )
 }

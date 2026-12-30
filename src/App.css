@@ -9,27 +9,35 @@
   touch-action: none;
 }
 
-.hud-badge {
+.top-left-hud {
   position: fixed;
-  top: 16px;
-  left: 16px;
-  z-index: 10;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
   pointer-events: none;
-  padding: 8px 14px;
+}
+
+.hud-badge {
+  pointer-events: none;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(255, 251, 245, 0.78);
+  background: rgba(15, 23, 42, 0.45);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 6px 20px rgba(74, 110, 128, 0.14);
-  color: #2f5b42;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  color: rgba(241, 245, 249, 0.88);
 }
 
 .hud-subtitle {
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  color: #2f5b42;
+  color: rgba(241, 245, 249, 0.88);
   white-space: nowrap;
 }
 
@@ -43,15 +51,15 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px;
+  padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(255, 251, 245, 0.76);
+  background: rgba(15, 23, 42, 0.45);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 6px 20px rgba(74, 110, 128, 0.14);
-  font-size: 12px;
-  color: #49574d;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  font-size: 11px;
+  color: rgba(241, 245, 249, 0.86);
   white-space: nowrap;
 }
 
@@ -59,16 +67,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: #ffffff;
-  border: 1px solid #d7d2c8;
-  box-shadow: 0 2px 0 #d7d2c8;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   font-weight: 700;
-  font-size: 11px;
-  color: #36453b;
+  font-size: 10px;
+  color: #f8fafc;
 }
 
 .key-group {
@@ -79,43 +86,104 @@
 
 .hud-divider {
   width: 1px;
-  height: 16px;
-  background: rgba(90, 102, 92, 0.25);
+  height: 14px;
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .bottom-hud {
   position: fixed;
-  bottom: 16px;
-  left: 16px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
   z-index: 20;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
 }
 
 .voice-hud {
-  position: fixed;
-  bottom: 16px;
-  right: 16px;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
 }
 
 .top-right-hud {
   position: fixed;
-  top: 16px;
-  right: 16px;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
   z-index: 200;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   max-width: calc(100vw - 24px);
+}
+
+.hud-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f1f5f9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  padding: 0;
+  flex-shrink: 0;
+  position: relative;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.hud-icon-btn:hover {
+  background: rgba(15, 23, 42, 0.65);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.hud-icon-btn.active {
+  background: rgba(16, 185, 129, 0.38);
+  border-color: rgba(110, 231, 183, 0.65);
+  color: #ecfdf5;
+}
+
+.scene-html-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(18, 25, 34, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #f1f5f9;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: opacity 160ms ease;
+}
+
+.scene-name-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(18, 25, 34, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #f1f5f9;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 160ms ease;
 }
 
 .wardrobe-hud {
@@ -187,53 +255,43 @@
     display: block;
   }
 
-  .voice-hud {
-    top: 16px;
-    bottom: auto;
-    right: 16px;
-  }
-
-  .top-right-hud {
-    top: 64px;
-    right: 16px;
-  }
-
   .bottom-hud {
     left: auto;
-    right: 16px;
-    bottom: 16px;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
     align-items: flex-end;
   }
 
   .hud-badge {
-    max-width: calc(100vw - 240px);
-    padding: 8px 10px;
+    max-width: calc(100vw - 260px);
+    overflow: hidden;
+  }
+
+  .hud-subtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
 @media (max-width: 560px) {
-  .hud-badge {
-    max-width: 155px;
-    top: 10px;
-    left: 10px;
+  .top-left-hud {
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
   }
 
-  .hud-title {
-    font-size: 12px;
+  .hud-badge {
+    max-width: 132px;
+    padding: 3px 8px;
   }
 
   .hud-subtitle {
     font-size: 10px;
   }
 
-  .voice-hud {
-    top: 10px;
-    right: 10px;
-  }
-
   .top-right-hud {
-    top: 56px;
-    right: 10px;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    gap: 5px;
   }
 
   .mobile-dpad {
@@ -242,8 +300,8 @@
   }
 
   .bottom-hud {
-    bottom: 12px;
-    right: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: max(10px, env(safe-area-inset-right));
   }
 }
 
@@ -317,6 +375,6 @@
 }
 
 .app-shell.photo-mode-active .top-right-hud {
-  top: max(14px, env(safe-area-inset-top));
-  right: max(14px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
 }

@@ -16,6 +16,7 @@ import {
   setLocalSeatId,
   setPendingSeatTarget,
   showOccupancyNotice,
+  useLocalOccupied,
 } from '../hooks/usePlayerSync'
 import { useAppSettings } from '../hooks/useAppSettings'
 
@@ -62,11 +63,13 @@ function getSwingSeatPose(t: number, index: number) {
 
 export default function ParkAttractions() {
   const { isPhotoMode } = useAppSettings()
+  const isOccupied = useLocalOccupied()
   const spinRef = useRef<THREE.Group>(null)
   const spinAngleRef = useRef(0)
   const elapsedRef = useRef(0)
   const horseRefs = useRef<Array<THREE.Group | null>>([])
   const swingRefs = useRef<Array<THREE.Group | null>>([])
+  const liveTargetsRef = useRef<PromptTarget[]>([...MAT_SEATS])
 
   const [nearest, setNearest] = useState<PromptTarget | null>(null)
   const nearestRef = useRef<PromptTarget | null>(null)
@@ -186,28 +189,31 @@ export default function ParkAttractions() {
       }
     }
 
-    // Find nearest unoccupied interactable spot within its allowed range
-    let closest: PromptTarget | null = null
-    let bestDist = Infinity
-    for (const item of liveTargets) {
-      if (isSlotOccupied(item.id)) {
-        continue
-      }
-      const maxRange = item.ride ? RIDE_INTERACT_RANGE : SEAT_INTERACT_RANGE
-      const dx = localPlayerState.x - item.x
-      const dz = localPlayerState.z - item.z
-      const dist = Math.hypot(dx, dz)
-      if (dist <= maxRange && dist < bestDist) {
-        bestDist = dist
-        closest = item
-      }
-    }
-
-    nearestRef.current = closest
-    if (closest?.id !== nearest?.id) {
-      setNearest(closest)
-    }
+    liveTargetsRef.current = liveTargets
   })
+
+  useEffect(() => {
+    const checkNearest = () => {
+      let closest: PromptTarget | null = null
+      let bestDist = Infinity
+      for (const item of liveTargetsRef.current) {
+        if (isSlotOccupied(item.id)) continue
+        const maxRange = item.ride ? RIDE_INTERACT_RANGE : SEAT_INTERACT_RANGE
+        const dx = localPlayerState.x - item.x
+        const dz = localPlayerState.z - item.z
+        const dist = Math.hypot(dx, dz)
+        if (dist <= maxRange && dist < bestDist) {
+          bestDist = dist
+          closest = item
+        }
+      }
+      nearestRef.current = closest
+      setNearest((prev) => (prev?.id === closest?.id ? prev : closest))
+    }
+    checkNearest()
+    const id = window.setInterval(checkNearest, 150)
+    return () => window.clearInterval(id)
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -390,12 +396,7 @@ export default function ParkAttractions() {
         </group>
       ))}
 
-      {!isPhotoMode &&
-        nearest &&
-        !activeRide &&
-        !localPlayerState.currentSeatId &&
-        !localPlayerState.ridingId &&
-        localPlayerState.emote !== 'sit' && (
+      {!isPhotoMode && nearest && !isOccupied && (
         <Html
           position={[nearest.x, nearest.y + 1.4, nearest.z]}
           center
@@ -407,24 +408,11 @@ export default function ParkAttractions() {
           <div
             role="button"
             tabIndex={0}
+            className="scene-html-pill"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation()
               toggleInteractSpot(nearest)
-            }}
-            style={{
-              display: 'inline-block',
-              padding: '4px 11px',
-              borderRadius: 999,
-              background: 'rgba(255, 255, 255, 0.94)',
-              border: '1px solid rgba(5, 150, 105, 0.4)',
-              color: '#059669',
-              fontSize: 12,
-              fontWeight: 700,
-              whiteSpace: 'nowrap',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-              pointerEvents: 'auto',
-              cursor: 'pointer',
             }}
           >
             [E] {nearest.label}

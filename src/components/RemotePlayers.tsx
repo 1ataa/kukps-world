@@ -6,6 +6,7 @@ import {
   DEFAULT_AVATAR,
   SHOW_OFF_DURATION_MS,
   getRemotePlayerIds,
+  localPlayerState,
   remotePlayersMap,
   subscribeRemoteChat,
   subscribeRemoteRoster,
@@ -16,6 +17,7 @@ import AvatarMesh from './AvatarMesh'
 import { useAppSettings } from '../hooks/useAppSettings'
 
 const CHAT_VISIBLE_MS = 5000
+const NAME_TAG_MAX_RANGE = 24
 
 function RemotePlayerAvatar({ identity }: { identity: string }) {
   const { isPhotoMode } = useAppSettings()
@@ -46,8 +48,22 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const [isShowingOff, setIsShowingOff] = useState(false)
   const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState<string>('')
+  const [withinLabelRange, setWithinLabelRange] = useState<boolean>(true)
 
   const targetPos = useMemo(() => new THREE.Vector3(), [])
+
+  useEffect(() => {
+    const checkDist = () => {
+      const data = remotePlayersMap.get(identity)
+      if (!data) return
+      const d = Math.hypot(localPlayerState.x - data.x, localPlayerState.z - data.z)
+      const near = d <= NAME_TAG_MAX_RANGE
+      setWithinLabelRange((prev) => (prev === near ? prev : near))
+    }
+    checkDist()
+    const id = window.setInterval(checkDist, 180)
+    return () => window.clearInterval(id)
+  }, [identity])
 
   useEffect(() => {
     let timer: number | null = null
@@ -193,62 +209,49 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         isShowingOff={isShowingOff}
       />
 
-      {/* Name Tag */}
-      {!isPhotoMode && (
-      <Html
-        position={[0, 2.52, 0]}
-        center
-        distanceFactor={10}
-        occlude={false}
-        zIndexRange={[100, 0]}
-        wrapperClass="html-pass-through"
-        style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
-      >
-        <div
-          style={{
-            display: 'inline-block',
-            padding: '2px 10px',
-            borderRadius: 999,
-            background: 'rgba(255, 255, 255, 0.92)',
-            color: '#059669',
-            fontSize: 12,
-            fontWeight: 700,
-            whiteSpace: 'nowrap',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
-            pointerEvents: 'none',
-          }}
-        >
-          {displayName || identity}
-        </div>
-      </Html>
-      )}
-
-      {/* Speech Bubble */}
-      {!isPhotoMode && bubbleText && (
+      {/* Name Tag (hidden beyond 24 units) */}
+      {!isPhotoMode && withinLabelRange && (
         <Html
-          position={[0, 3.15, 0]}
+          position={[0, 2.5, 0]}
           center
-          distanceFactor={10}
+          distanceFactor={9.5}
+          occlude={false}
+          zIndexRange={[100, 0]}
           wrapperClass="html-pass-through"
           style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
         >
-          <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 180 }}>
+          <div className="scene-name-tag">
+            {displayName || identity}
+          </div>
+        </Html>
+      )}
+
+      {/* Speech Bubble */}
+      {!isPhotoMode && withinLabelRange && bubbleText && (
+        <Html
+          position={[0, 3.05, 0]}
+          center
+          distanceFactor={9.5}
+          wrapperClass="html-pass-through"
+          style={{ pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
+        >
+          <div style={{ position: 'relative', pointerEvents: 'none', width: 'max-content', maxWidth: 168 }}>
             <div
               style={{
                 width: 'max-content',
-                maxWidth: 180,
-                padding: '6px 12px',
-                borderRadius: 12,
-                background: 'rgba(255, 255, 255, 0.96)',
-                border: '1px solid rgba(5, 150, 105, 0.25)',
-                color: '#1f2937',
-                fontSize: 12,
+                maxWidth: 168,
+                padding: '4px 10px',
+                borderRadius: 10,
+                background: 'rgba(18, 25, 34, 0.72)',
+                border: '1px solid rgba(255, 255, 255, 0.16)',
+                color: '#f1f5f9',
+                fontSize: 11.5,
                 fontWeight: 500,
-                lineHeight: 1.35,
+                lineHeight: 1.32,
                 textAlign: 'center',
                 whiteSpace: 'normal',
                 overflowWrap: 'anywhere',
-                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.14)',
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.16)',
               }}
             >
               {bubbleText}
@@ -257,12 +260,12 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
               style={{
                 position: 'absolute',
                 left: '50%',
-                bottom: -5,
-                width: 8,
-                height: 8,
-                background: 'rgba(255, 255, 255, 0.96)',
-                borderRight: '1px solid rgba(5, 150, 105, 0.25)',
-                borderBottom: '1px solid rgba(5, 150, 105, 0.25)',
+                bottom: -4,
+                width: 7,
+                height: 7,
+                background: 'rgba(18, 25, 34, 0.72)',
+                borderRight: '1px solid rgba(255, 255, 255, 0.16)',
+                borderBottom: '1px solid rgba(255, 255, 255, 0.16)',
                 transform: 'translateX(-50%) rotate(45deg)',
               }}
             />

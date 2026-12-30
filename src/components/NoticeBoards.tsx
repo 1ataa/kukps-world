@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import { ExternalLink, Megaphone, Share, Smartphone, Sparkles, X } from 'lucide-react'
-import { localPlayerState, setVirtualMoveInput } from '../hooks/usePlayerSync'
+import {
+  localPlayerState,
+  setVirtualMoveInput,
+  useLocalOccupied,
+} from '../hooks/usePlayerSync'
 import { useAppSettings } from '../hooks/useAppSettings'
 
 export type NoticeBoardId = 'community' | 'peanuts'
@@ -44,28 +47,51 @@ function setOpenBoard(id: NoticeBoardId | null) {
   boardListeners.forEach((fn) => fn(id))
 }
 
+const BOARD_LABEL_RANGE = 9.0
+const BOARD_INTERACT_RANGE = 3.2
+
 export function NoticeBoardsScene() {
   const { isPhotoMode } = useAppSettings()
+  const isOccupied = useLocalOccupied()
   const [nearestId, setNearestId] = useState<NoticeBoardId | null>(null)
+  const [visibleIds, setVisibleIds] = useState<Record<NoticeBoardId, boolean>>({
+    community: false,
+    peanuts: false,
+  })
   const nearestRef = useRef<NoticeBoardId | null>(null)
 
-  useFrame(() => {
-    let closest: NoticeBoardId | null = null
-    let bestDist = 3.2
-    for (const board of BOARDS) {
-      const dx = localPlayerState.x - board.pos[0]
-      const dz = localPlayerState.z - board.pos[2]
-      const dist = Math.hypot(dx, dz)
-      if (dist < bestDist) {
-        bestDist = dist
-        closest = board.id
+  useEffect(() => {
+    const check = () => {
+      let closest: NoticeBoardId | null = null
+      let bestDist = BOARD_INTERACT_RANGE
+      const nextVis: Record<NoticeBoardId, boolean> = {
+        community: false,
+        peanuts: false,
       }
+      for (const board of BOARDS) {
+        const dx = localPlayerState.x - board.pos[0]
+        const dz = localPlayerState.z - board.pos[2]
+        const dist = Math.hypot(dx, dz)
+        nextVis[board.id] = dist <= BOARD_LABEL_RANGE
+        if (dist <= bestDist) {
+          bestDist = dist
+          closest = board.id
+        }
+      }
+      if (closest !== nearestRef.current) {
+        nearestRef.current = closest
+        setNearestId(closest)
+      }
+      setVisibleIds((prev) =>
+        prev.community === nextVis.community && prev.peanuts === nextVis.peanuts
+          ? prev
+          : nextVis,
+      )
     }
-    if (closest !== nearestRef.current) {
-      nearestRef.current = closest
-      setNearestId(closest)
-    }
-  })
+    check()
+    const id = window.setInterval(check, 160)
+    return () => window.clearInterval(id)
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -141,44 +167,29 @@ export function NoticeBoardsScene() {
               <meshStandardMaterial color="#a67c52" roughness={0.88} flatShading />
             </mesh>
 
-            {/* Clickable floating label */}
-            {!isPhotoMode && (
-            <Html
-              position={[0, 2.95, 0]}
-              center
-              distanceFactor={11}
-              occlude={false}
-              zIndexRange={[85, 0]}
-              style={{ pointerEvents: 'auto', userSelect: 'none', WebkitUserSelect: 'none' }}
-            >
-              <div
-                role="button"
-                tabIndex={0}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setOpenBoard(board.id)
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '4px 11px',
-                  borderRadius: 999,
-                  background: isNear ? 'rgba(236, 253, 245, 0.96)' : 'rgba(255, 252, 248, 0.92)',
-                  border: `1.5px solid ${isNear ? '#059669' : 'rgba(5, 150, 105, 0.4)'}`,
-                  color: '#047857',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-                  pointerEvents: 'auto',
-                  cursor: 'pointer',
-                }}
+            {/* Clickable floating label (proximity-based) */}
+            {!isPhotoMode && visibleIds[board.id] && (
+              <Html
+                position={[0, 2.95, 0]}
+                center
+                distanceFactor={11}
+                occlude={false}
+                zIndexRange={[85, 0]}
+                style={{ pointerEvents: 'auto', userSelect: 'none', WebkitUserSelect: 'none' }}
               >
-                <span>{isNear ? '[E] ' : ''}{board.badgeText}</span>
-              </div>
-            </Html>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className="scene-html-pill"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setOpenBoard(board.id)
+                  }}
+                >
+                  <span>{isNear && !isOccupied ? '[E] ' : ''}{board.badgeText}</span>
+                </div>
+              </Html>
             )}
           </group>
         )

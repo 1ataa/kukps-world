@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import { RotateCcw, Trophy, X } from 'lucide-react'
 import {
@@ -9,6 +8,7 @@ import {
   sendBoardGamePacket,
   setVirtualMoveInput,
   subscribeBoardGame,
+  useLocalOccupied,
   type BoardGamePacket,
 } from '../hooks/usePlayerSync'
 import { useAppSettings } from '../hooks/useAppSettings'
@@ -234,26 +234,32 @@ const CONFETTI_COLORS = ['#059669', '#f43f5e', '#f59e0b', '#38bdf8', '#a855f7']
  */
 export function BoardGamesScene() {
   const { isPhotoMode } = useAppSettings()
+  const isOccupied = useLocalOccupied()
   const [nearestId, setNearestId] = useState<string | null>(null)
   const nearestRef = useRef<string | null>(null)
 
-  useFrame(() => {
-    let closest: string | null = null
-    let bestDist = SEAT_INTERACT_RANGE
-    for (const table of TABLES) {
-      const dx = localPlayerState.x - table.pos[0]
-      const dz = localPlayerState.z - table.pos[2]
-      const dist = Math.hypot(dx, dz)
-      if (dist <= bestDist) {
-        bestDist = dist
-        closest = table.id
+  useEffect(() => {
+    const checkNearest = () => {
+      let closest: string | null = null
+      let bestDist = SEAT_INTERACT_RANGE
+      for (const table of TABLES) {
+        const dx = localPlayerState.x - table.pos[0]
+        const dz = localPlayerState.z - table.pos[2]
+        const dist = Math.hypot(dx, dz)
+        if (dist <= bestDist) {
+          bestDist = dist
+          closest = table.id
+        }
+      }
+      if (closest !== nearestRef.current) {
+        nearestRef.current = closest
+        setNearestId(closest)
       }
     }
-    if (closest !== nearestRef.current) {
-      nearestRef.current = closest
-      setNearestId(closest)
-    }
-  })
+    checkNearest()
+    const id = window.setInterval(checkNearest, 150)
+    return () => window.clearInterval(id)
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -359,12 +365,7 @@ export function BoardGamesScene() {
               </group>
             ))}
 
-            {!isPhotoMode &&
-              isNear &&
-              !openTableId &&
-              localPlayerState.emote !== 'sit' &&
-              !localPlayerState.currentSeatId &&
-              !localPlayerState.ridingId && (
+            {!isPhotoMode && isNear && !openTableId && !isOccupied && (
               <Html
                 position={[0, 1.55, 0]}
                 center
@@ -376,6 +377,7 @@ export function BoardGamesScene() {
                 <div
                   role="button"
                   tabIndex={0}
+                  className="scene-html-pill"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation()
@@ -383,20 +385,6 @@ export function BoardGamesScene() {
                       return
                     }
                     setOpenTable(table.id)
-                  }}
-                  style={{
-                    display: 'inline-block',
-                    padding: '4px 11px',
-                    borderRadius: 999,
-                    background: 'rgba(255, 255, 255, 0.94)',
-                    border: '1px solid rgba(5, 150, 105, 0.4)',
-                    color: '#059669',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    whiteSpace: 'nowrap',
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-                    pointerEvents: 'auto',
-                    cursor: 'pointer',
                   }}
                 >
                   [E] เล่น{isXo ? ' XO' : 'หมากฮอส'}

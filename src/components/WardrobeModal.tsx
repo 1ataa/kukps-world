@@ -226,27 +226,16 @@ export default function WardrobeModal() {
     <div className="wardrobe-hud">
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        style={{
-          height: 36,
-          padding: '0 12px',
-          borderRadius: 999,
-          border: open ? '1.5px solid #dc2626' : '1px solid rgba(16, 185, 129, 0.45)',
-          background: open ? 'rgba(254, 242, 242, 0.94)' : 'rgba(255, 255, 255, 0.86)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
-          color: open ? '#b91c1c' : '#047857',
-          fontSize: 12,
-          fontWeight: 700,
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          cursor: 'pointer',
-          boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation()
+          setOpen((prev) => !prev)
         }}
+        aria-label={open ? 'ปิดแต่งตัว' : 'แต่งตัว'}
+        title={open ? 'ปิดแต่งตัว' : 'แต่งตัว'}
+        className={`hud-icon-btn${open ? ' active' : ''}`}
       >
         {open ? <X size={15} /> : <Shirt size={15} />}
-        {open ? 'ปิดแต่งตัว' : 'แต่งตัว'}
       </button>
 
       {open && (

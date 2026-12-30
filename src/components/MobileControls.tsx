@@ -111,13 +111,13 @@ export default function MobileControls() {
         position: 'fixed',
         left: joy.originX - BASE_SIZE / 2,
         top: joy.originY - BASE_SIZE / 2,
-        opacity: 1,
+        opacity: 0.86,
       }
     : {
         position: 'absolute',
-        left: 22,
-        bottom: 22,
-        opacity: 0.72,
+        left: 20,
+        bottom: 20,
+        opacity: 0.52,
       }
 
   return (
@@ -137,13 +137,13 @@ export default function MobileControls() {
           width: BASE_SIZE,
           height: BASE_SIZE,
           borderRadius: '50%',
-          background: 'rgba(255, 255, 255, 0.28)',
+          background: 'rgba(15, 23, 42, 0.24)',
           backdropFilter: 'blur(6px)',
           WebkitBackdropFilter: 'blur(6px)',
           border: joy.active
-            ? '2px solid rgba(5, 150, 105, 0.65)'
-            : '2px solid rgba(255, 255, 255, 0.72)',
-          boxShadow: '0 6px 20px rgba(0, 0, 0, 0.12)',
+            ? '1.5px solid rgba(110, 231, 183, 0.55)'
+            : '1.5px solid rgba(255, 255, 255, 0.36)',
+          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.12)',
           touchAction: 'none',
           userSelect: 'none',
           WebkitUserSelect: 'none',
@@ -160,12 +160,12 @@ export default function MobileControls() {
             height: KNOB_SIZE,
             borderRadius: '50%',
             background: joy.active
-              ? 'rgba(236, 253, 245, 0.92)'
-              : 'rgba(255, 255, 255, 0.78)',
+              ? 'rgba(236, 253, 245, 0.68)'
+              : 'rgba(255, 255, 255, 0.44)',
             border: joy.active
-              ? '2px solid #059669'
-              : '1.5px solid rgba(255, 255, 255, 0.95)',
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.18)',
+              ? '1.5px solid rgba(52, 168, 130, 0.85)'
+              : '1px solid rgba(255, 255, 255, 0.62)',
+            boxShadow: '0 3px 10px rgba(0, 0, 0, 0.14)',
             transform: `translate3d(${joy.knobX}px, ${joy.knobY}px, 0)`,
             transition: joy.active ? 'none' : 'transform 120ms ease-out',
             pointerEvents: 'none',

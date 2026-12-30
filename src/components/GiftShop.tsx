@@ -10,6 +10,8 @@ import {
   sendGiftGivePacket,
   setLocalHeldItemId,
   subscribeGiftGive,
+  useLocalOccupied,
+  useProximity,
 } from '../hooks/usePlayerSync'
 import {
   GIFT_CATALOG,
@@ -32,24 +34,23 @@ export function isBlockedByGiftShop(x: number, z: number): boolean {
   return Math.abs(x - GIFT_SHOP_POS[0]) < 1.5 && Math.abs(z - GIFT_SHOP_POS[2]) < 1.9
 }
 
+const GIFT_SHOP_LABEL_RANGE = 9.0
+
 export function GiftShopScene() {
   const { isPhotoMode, timeOfDay } = useAppSettings()
+  const isOccupied = useLocalOccupied()
   const isLit = timeOfDay !== 'day'
   const vendorRef = useRef<THREE.Group>(null)
-  const [near, setNear] = useState(false)
+  const showLabel = useProximity(GIFT_SHOP_POS[0], GIFT_SHOP_POS[2], GIFT_SHOP_LABEL_RANGE, 160)
+  const near = useProximity(GIFT_SHOP_POS[0], GIFT_SHOP_POS[2], 3.6, 150)
   const nearRef = useRef(false)
+  nearRef.current = near
 
   useFrame((state) => {
     const t = state.clock.elapsedTime
     if (vendorRef.current) {
       vendorRef.current.rotation.z = Math.sin(t * 1.3 + 0.7) * 0.03
       vendorRef.current.position.y = Math.sin(t * 2.1) * 0.02
-    }
-    const d = Math.hypot(localPlayerState.x - GIFT_SHOP_POS[0], localPlayerState.z - GIFT_SHOP_POS[2])
-    const isClose = d < 3.6
-    if (isClose !== nearRef.current) {
-      nearRef.current = isClose
-      setNear(isClose)
     }
   })
 
@@ -219,7 +220,7 @@ export function GiftShopScene() {
         <meshStandardMaterial color="#fffcf7" roughness={0.9} flatShading />
       </mesh>
 
-      {!isPhotoMode && (
+      {!isPhotoMode && showLabel && (
         <Html
           position={[0, 3.82, 0.9]}
           center
@@ -231,25 +232,14 @@ export function GiftShopScene() {
           <div
             role="button"
             tabIndex={0}
+            className="scene-html-pill"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation()
               setGiftShopOpen(true)
             }}
-            style={{
-              padding: '4px 11px',
-              borderRadius: 999,
-              background: near ? 'rgba(253, 242, 248, 0.97)' : 'rgba(255, 252, 248, 0.93)',
-              border: '1.5px solid #ec4899',
-              color: '#be185d',
-              fontSize: 12,
-              fontWeight: 700,
-              whiteSpace: 'nowrap',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-              cursor: 'pointer',
-            }}
           >
-            {near ? '💐 [E] ร้านดอกไม้ & ตุ๊กตา' : '🌸 ร้านดอกไม้ & ตุ๊กตา'}
+            {near && !isOccupied ? '💐 [E] ร้านดอกไม้ & ตุ๊กตา' : 'ร้านดอกไม้ & ตุ๊กตา'}
           </div>
         </Html>
       )}

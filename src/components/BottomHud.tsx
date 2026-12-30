@@ -70,33 +70,39 @@ export default function BottomHud() {
       {isOccupied ? (
         <button
           type="button"
-          onClick={standUp}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            standUp()
+          }}
           style={{
-            height: 32,
-            padding: '0 14px',
+            height: 30,
+            padding: '0 13px',
             borderRadius: 999,
-            border: '1.5px solid #059669',
-            background: 'rgba(255, 252, 248, 0.94)',
+            border: '1px solid rgba(110, 231, 183, 0.55)',
+            background: 'rgba(15, 23, 42, 0.58)',
             backdropFilter: 'blur(8px)',
             WebkitBackdropFilter: 'blur(8px)',
-            color: '#047857',
-            fontSize: 12,
+            color: '#ecfdf5',
+            fontSize: 11.5,
             fontWeight: 700,
             cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(74, 110, 128, 0.16)',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.18)',
           }}
         >
           {exitLabel}
         </button>
       ) : (
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 5 }}>
           {EMOTE_BUTTONS.map((btn) => {
             const active = emote === btn.id
             return (
               <button
                 key={btn.id}
                 type="button"
-                onClick={() => {
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
                   if (active) {
                     standUp()
                   } else {
@@ -105,18 +111,23 @@ export default function BottomHud() {
                   }
                 }}
                 style={{
-                  height: 30,
-                  padding: '0 10px',
+                  height: 26,
+                  padding: '0 9px',
                   borderRadius: 999,
-                  border: active ? '1.5px solid #059669' : '1px solid rgba(255, 255, 255, 0.85)',
-                  background: active ? 'rgba(236, 253, 245, 0.94)' : 'rgba(255, 251, 245, 0.8)',
+                  border: active
+                    ? '1px solid rgba(110, 231, 183, 0.65)'
+                    : '1px solid rgba(255, 255, 255, 0.15)',
+                  background: active
+                    ? 'rgba(16, 185, 129, 0.38)'
+                    : 'rgba(15, 23, 42, 0.46)',
                   backdropFilter: 'blur(8px)',
                   WebkitBackdropFilter: 'blur(8px)',
-                  color: active ? '#047857' : '#49574d',
-                  fontSize: 11,
+                  color: active ? '#ecfdf5' : 'rgba(241, 245, 249, 0.9)',
+                  fontSize: 10.5,
                   fontWeight: 600,
                   cursor: 'pointer',
-                  boxShadow: '0 4px 12px rgba(74, 110, 128, 0.14)',
+                  boxShadow: '0 3px 10px rgba(0, 0, 0, 0.14)',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 [{btn.key}] {btn.label}

@@ -6,6 +6,8 @@ import {
   localPlayerState,
   setActiveBobberTarget,
   setLocalFishingState,
+  useLocalOccupied,
+  useProximity,
 } from '../hooks/usePlayerSync'
 import { useAppSettings } from '../hooks/useAppSettings'
 import {
@@ -49,26 +51,22 @@ export function getPondBobberTarget(px: number, pz: number): [number, number, nu
   return [clampX, 0.16, clampZ]
 }
 
+const SHOP_LABEL_RANGE = 9.0
+
 export function FishingRodStand() {
   const { isPhotoMode } = useAppSettings()
-  const [near, setNear] = useState(false)
+  const isOccupied = useLocalOccupied()
+  const showLabel = useProximity(ROD_STAND_POS[0], ROD_STAND_POS[2], SHOP_LABEL_RANGE, 160)
+  const near = useProximity(ROD_STAND_POS[0], ROD_STAND_POS[2], 3.0, 150)
   const [hasRod, setHasRod] = useState(economyState.hasFishingRod)
   const nearRef = useRef(false)
+  nearRef.current = near
 
   useEffect(() => {
     return subscribeEconomy(() => {
       setHasRod(economyState.hasFishingRod)
     })
   }, [])
-
-  useFrame(() => {
-    const d = Math.hypot(localPlayerState.x - ROD_STAND_POS[0], localPlayerState.z - ROD_STAND_POS[2])
-    const isClose = d < 3.0
-    if (isClose !== nearRef.current) {
-      nearRef.current = isClose
-      setNear(isClose)
-    }
-  })
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -139,7 +137,7 @@ export function FishingRodStand() {
         <meshStandardMaterial color="#fffcf7" roughness={0.9} flatShading />
       </mesh>
 
-      {!isPhotoMode && (
+      {!isPhotoMode && showLabel && (
       <Html
         position={[0, 2.25, 0]}
         center
@@ -151,25 +149,18 @@ export function FishingRodStand() {
         <div
           role="button"
           tabIndex={0}
+          className="scene-html-pill"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
             pickupFishingRod()
           }}
-          style={{
-            padding: '4px 10px',
-            borderRadius: 999,
-            background: near ? 'rgba(236, 253, 245, 0.96)' : 'rgba(255, 252, 248, 0.92)',
-            border: '1.5px solid #059669',
-            color: '#047857',
-            fontSize: 11.5,
-            fontWeight: 700,
-            whiteSpace: 'nowrap',
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-            cursor: 'pointer',
-          }}
         >
-          {hasRod ? '🎣 จุดตกปลา / FISHING' : near ? '🎣 [E] หยิบเบ็ดตกปลา' : '🎣 จุดตกปลา / รับเบ็ด'}
+          {hasRod
+            ? '🎣 จุดตกปลา / FISHING'
+            : near && !isOccupied
+              ? '🎣 [E] หยิบเบ็ดตกปลา'
+              : '🎣 จุดตกปลา / รับเบ็ด'}
         </div>
       </Html>
       )}
@@ -179,22 +170,19 @@ export function FishingRodStand() {
 
 export function FishShopStall() {
   const { isPhotoMode, timeOfDay } = useAppSettings()
+  const isOccupied = useLocalOccupied()
   const isLit = timeOfDay !== 'day'
   const vendorRef = useRef<THREE.Group>(null)
-  const [near, setNear] = useState(false)
+  const showLabel = useProximity(FISH_SHOP_POS[0], FISH_SHOP_POS[2], SHOP_LABEL_RANGE, 160)
+  const near = useProximity(FISH_SHOP_POS[0], FISH_SHOP_POS[2], 3.6, 150)
   const nearRef = useRef(false)
+  nearRef.current = near
 
   useFrame((state) => {
     const t = state.clock.elapsedTime
     if (vendorRef.current) {
       vendorRef.current.rotation.z = Math.sin(t * 1.4) * 0.03
       vendorRef.current.position.y = Math.sin(t * 2.2) * 0.02
-    }
-    const d = Math.hypot(localPlayerState.x - FISH_SHOP_POS[0], localPlayerState.z - FISH_SHOP_POS[2])
-    const isClose = d < 3.6
-    if (isClose !== nearRef.current) {
-      nearRef.current = isClose
-      setNear(isClose)
     }
   })
 
@@ -345,7 +333,7 @@ export function FishShopStall() {
         <meshStandardMaterial color="#fffcf7" roughness={0.9} flatShading />
       </mesh>
 
-      {!isPhotoMode && (
+      {!isPhotoMode && showLabel && (
       <Html
         position={[0, 3.92, 0.95]}
         center
@@ -357,25 +345,14 @@ export function FishShopStall() {
         <div
           role="button"
           tabIndex={0}
+          className="scene-html-pill"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
             setFishShopOpen(true)
           }}
-          style={{
-            padding: '4px 11px',
-            borderRadius: 999,
-            background: near ? 'rgba(224, 242, 254, 0.96)' : 'rgba(255, 252, 248, 0.93)',
-            border: '1.5px solid #0284c7',
-            color: '#0369a1',
-            fontSize: 12,
-            fontWeight: 700,
-            whiteSpace: 'nowrap',
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
-            cursor: 'pointer',
-          }}
         >
-          {near ? '💰 [E] ร้านขายปลา / FISH SHOP' : '🏪 ร้านขายปลา / FISH SHOP'}
+          {near && !isOccupied ? '💰 [E] ร้านขายปลา' : 'ร้านขายปลา'}
         </div>
       </Html>
       )}

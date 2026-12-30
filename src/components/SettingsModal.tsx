@@ -196,28 +196,9 @@ export function PhotoModeButton() {
       }}
       title={isPhotoMode ? 'ออกจากโหมดถ่ายรูป (Esc)' : 'โหมดถ่ายรูป (ซ่อน UI)'}
       aria-label={isPhotoMode ? 'ออกจากโหมดถ่ายรูป' : 'โหมดถ่ายรูป'}
-      style={{
-        width: 36,
-        height: 36,
-        borderRadius: '50%',
-        border: isPhotoMode
-          ? '1.5px solid rgba(255, 255, 255, 0.85)'
-          : '1px solid rgba(16, 185, 129, 0.45)',
-        background: isPhotoMode
-          ? 'rgba(15, 23, 42, 0.45)'
-          : 'rgba(255, 255, 255, 0.88)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
-        color: isPhotoMode ? '#ffffff' : '#047857',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        cursor: 'pointer',
-        boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
-        flexShrink: 0,
-      }}
+      className={`hud-icon-btn${isPhotoMode ? ' active' : ''}`}
     >
-      <Camera size={16} />
+      <Camera size={15} />
     </button>
   )
 }
@@ -238,28 +219,9 @@ export function SettingsButtonAndPopover() {
         }}
         title="ตั้งค่า"
         aria-label="ตั้งค่า"
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: '50%',
-          border: s.settingsOpen
-            ? '1.5px solid #059669'
-            : '1px solid rgba(16, 185, 129, 0.45)',
-          background: s.settingsOpen
-            ? 'rgba(236, 253, 245, 0.96)'
-            : 'rgba(255, 255, 255, 0.88)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
-          color: '#047857',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
-          flexShrink: 0,
-        }}
+        className={`hud-icon-btn${s.settingsOpen ? ' active' : ''}`}
       >
-        <Settings size={16} />
+        <Settings size={15} />
       </button>
 
       {s.settingsOpen && (

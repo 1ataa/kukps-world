@@ -37,7 +37,9 @@ export default function ChatHistory() {
   const { isPhotoMode } = useAppSettings()
   const [messages, setMessages] = useState<ChatLogMessage[]>(() => getChatHistory())
   const [expanded, setExpanded] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+    typeof window !== 'undefined'
+      ? window.innerWidth >= 768 && window.innerHeight >= 560
+      : true,
   )
   const [unreadCount, setUnreadCount] = useState(0)
 

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useMaybeRoomContext } from '@livekit/components-react'
 import { ConnectionState, RemoteAudioTrack, RoomEvent, Track } from 'livekit-client'
 import { appSettings, subscribeAppSettings } from './useAppSettings'
@@ -267,7 +267,6 @@ export const RIDE_INTERACT_RANGE = 4.2
 let occupancyNoticeText: string | null = null
 const occupancyNoticeListeners = new Set<(text: string | null) => void>()
 let occupancyNoticeTimer: number | null = null
-let lastTooFarNoticeAt = 0
 
 export function showOccupancyNotice(text = 'มีคนนั่งอยู่', durationMs = 2000) {
   occupancyNoticeText = text
@@ -295,15 +294,54 @@ export function requireWithinInteractRange(
   targetZ: number,
   maxDistance: number,
 ): boolean {
-  if (isWithinInteractRange(targetX, targetZ, maxDistance)) {
-    return true
-  }
-  const now = Date.now()
-  if (!appSettings.isPhotoMode && now - lastTooFarNoticeAt > 1200) {
-    lastTooFarNoticeAt = now
-    showOccupancyNotice('เข้าไปใกล้กว่านี้ก่อนนะ', 1500)
-  }
-  return false
+  return isWithinInteractRange(targetX, targetZ, maxDistance)
+}
+
+export function isLocalOccupied(): boolean {
+  return Boolean(
+    localPlayerState.occupiedSlotId ||
+      localPlayerState.currentSeatId ||
+      localPlayerState.ridingId ||
+      localPlayerState.emote === 'sit',
+  )
+}
+
+export function useLocalOccupied(): boolean {
+  const [occupied, setOccupied] = useState<boolean>(() => isLocalOccupied())
+  useEffect(() => {
+    const sync = () => {
+      const next = isLocalOccupied()
+      setOccupied((prev) => (prev === next ? prev : next))
+    }
+    sync()
+    return subscribeLocalUi(sync)
+  }, [])
+  return occupied
+}
+
+/**
+ * Throttled XZ proximity check against localPlayerState (no setState in useFrame).
+ * Re-renders only when the boolean result flips.
+ */
+export function useProximity(
+  targetX: number,
+  targetZ: number,
+  maxDistance: number,
+  intervalMs = 150,
+): boolean {
+  const [isNear, setIsNear] = useState<boolean>(() =>
+    isWithinInteractRange(targetX, targetZ, maxDistance),
+  )
+  useEffect(() => {
+    const check = () => {
+      const next = isWithinInteractRange(targetX, targetZ, maxDistance)
+      setIsNear((prev) => (prev === next ? prev : next))
+    }
+    check()
+    const id = window.setInterval(check, intervalMs)
+    return () => window.clearInterval(id)
+  }, [targetX, targetZ, maxDistance, intervalMs])
+  return isNear
 }
 
 export function subscribeOccupancyNotice(listener: (text: string | null) => void): () => void {

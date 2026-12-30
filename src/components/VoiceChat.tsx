@@ -5,7 +5,7 @@ import {
   useLocalParticipant,
   useMaybeRoomContext,
 } from '@livekit/components-react'
-import { Mic, MicOff, RefreshCw } from 'lucide-react'
+import { Mic, MicOff, Pencil, RefreshCw } from 'lucide-react'
 import { PlayerSyncBridge, setLocalName } from '../hooks/usePlayerSync'
 
 const ROOM_NAME = 'kukps-main'
@@ -84,30 +84,23 @@ function MicToggleButton() {
   return (
     <button
       type="button"
-      onClick={() => void toggleMic()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        void toggleMic()
+      }}
       disabled={busy}
       aria-label={isMicrophoneEnabled ? 'ปิดไมโครโฟน' : 'เปิดไมโครโฟน'}
       title={isMicrophoneEnabled ? 'ไมค์เปิดอยู่ (คลิกเพื่อปิด)' : 'ไมค์ปิดอยู่ (คลิกเพื่อเปิด)'}
+      className={`hud-icon-btn${isMicrophoneEnabled ? ' active' : ''}`}
       style={{
-        width: 40,
-        height: 40,
-        borderRadius: '50%',
-        border: `2px solid ${isMicrophoneEnabled ? '#22c55e' : 'rgba(255, 255, 255, 0.9)'}`,
-        background: isMicrophoneEnabled ? 'rgba(240, 253, 244, 0.94)' : 'rgba(255, 251, 245, 0.88)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
-        color: isMicrophoneEnabled ? '#15803d' : '#526056',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
         cursor: busy ? 'wait' : 'pointer',
         boxShadow: isMicrophoneEnabled
-          ? '0 0 0 3px rgba(34, 197, 94, 0.25), 0 4px 14px rgba(34, 197, 94, 0.28)'
-          : '0 6px 20px rgba(74, 110, 128, 0.14)',
-        transition: 'all 140ms ease',
+          ? '0 0 0 2px rgba(52, 211, 153, 0.28), 0 4px 12px rgba(0, 0, 0, 0.16)'
+          : undefined,
       }}
     >
-      {isMicrophoneEnabled ? <Mic size={18} /> : <MicOff size={18} />}
+      {isMicrophoneEnabled ? <Mic size={15} /> : <MicOff size={15} />}
     </button>
   )
 }
@@ -118,6 +111,7 @@ function VoiceChat() {
   const [connected, setConnected] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [editingName, setEditingName] = useState(false)
   const identityRef = useRef<string>(displayName)
 
   const connectRoom = useCallback(async () => {
@@ -170,96 +164,139 @@ function VoiceChat() {
   }
 
   return (
-    <div className="voice-hud">
+    <div className="voice-hud" onPointerDown={(e) => e.stopPropagation()}>
       {error && (
         <div
           style={{
-            padding: '4px 10px',
+            position: 'absolute',
+            top: 40,
+            right: 0,
+            padding: '4px 9px',
             borderRadius: 10,
-            background: 'rgba(254, 242, 242, 0.94)',
-            border: '1px solid #fecaca',
-            color: '#b91c1c',
-            fontSize: 11,
-            maxWidth: 220,
-            boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+            background: 'rgba(127, 29, 29, 0.82)',
+            border: '1px solid rgba(252, 165, 165, 0.45)',
+            color: '#fee2e2',
+            fontSize: 10.5,
+            maxWidth: 200,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
           }}
         >
           {error}
         </div>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      {editingName ? (
         <input
           type="text"
+          autoFocus
           value={displayName}
           onChange={(e) => handleNameChange(e.target.value)}
+          onBlur={() => setEditingName(false)}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter' || e.key === 'Escape') {
+              setEditingName(false)
+            }
+          }}
+          onKeyUp={(e) => e.stopPropagation()}
           placeholder="ชื่อเล่น"
-          aria-label="ชื่อเล่น"
+          aria-label="แก้ไขชื่อเล่น"
+          maxLength={24}
           style={{
-            width: 'clamp(92px, 24vw, 128px)',
-            height: 36,
-            padding: '0 12px',
+            width: 'clamp(92px, 24vw, 124px)',
+            height: 30,
+            padding: '0 10px',
             borderRadius: 999,
-            border: '1px solid rgba(255, 255, 255, 0.9)',
-            background: 'rgba(255, 251, 245, 0.88)',
+            border: '1px solid rgba(110, 231, 183, 0.55)',
+            background: 'rgba(15, 23, 42, 0.68)',
             backdropFilter: 'blur(8px)',
             WebkitBackdropFilter: 'blur(8px)',
-            color: '#3f4d44',
-            fontSize: 12,
+            color: '#f8fafc',
+            fontSize: 16,
             outline: 'none',
-            boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.16)',
           }}
         />
+      ) : (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            setEditingName(true)
+          }}
+          title="แตะเพื่อเปลี่ยนชื่อ"
+          aria-label="เปลี่ยนชื่อผู้เล่น"
+          style={{
+            height: 30,
+            maxWidth: 'clamp(82px, 22vw, 122px)',
+            padding: '0 9px',
+            borderRadius: 999,
+            border: '1px solid rgba(255, 255, 255, 0.15)',
+            background: 'rgba(15, 23, 42, 0.46)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            color: 'rgba(241, 245, 249, 0.92)',
+            fontSize: 11,
+            fontWeight: 600,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            cursor: 'pointer',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.14)',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+          }}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {displayName || 'ผู้เล่น'}
+          </span>
+          <Pencil size={10} style={{ opacity: 0.7, flexShrink: 0 }} />
+        </button>
+      )}
 
-        {connected && token && LIVEKIT_URL ? (
-          <LiveKitRoom
-            serverUrl={LIVEKIT_URL}
-            token={token}
-            connect={connected}
-            audio={false}
-            video={false}
-            options={ROOM_OPTIONS}
-            onDisconnected={() => {
-              setConnected(false)
-              setToken('')
-            }}
-            onError={(err) => {
-              setError(err.message || 'เชื่อมต่อ LiveKit ไม่สำเร็จ')
-              setConnected(false)
-              setToken('')
-            }}
-            style={{ display: 'contents' }}
-          >
-            <RoomAudioRenderer />
-            <AudioUnlockBridge />
-            <PlayerSyncBridge />
-            <MicToggleButton />
-          </LiveKitRoom>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void connectRoom()}
-            disabled={connecting}
-            title="เชื่อมต่อห้องใหม่"
-            aria-label="เชื่อมต่อห้องใหม่"
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: '50%',
-              border: '1px solid rgba(16, 185, 129, 0.45)',
-              background: 'rgba(240, 253, 244, 0.9)',
-              color: '#047857',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: connecting ? 'wait' : 'pointer',
-              boxShadow: '0 6px 20px rgba(74, 110, 128, 0.14)',
-            }}
-          >
-            <RefreshCw size={16} />
-          </button>
-        )}
-      </div>
+      {connected && token && LIVEKIT_URL ? (
+        <LiveKitRoom
+          serverUrl={LIVEKIT_URL}
+          token={token}
+          connect={connected}
+          audio={false}
+          video={false}
+          options={ROOM_OPTIONS}
+          onDisconnected={() => {
+            setConnected(false)
+            setToken('')
+          }}
+          onError={(err) => {
+            setError(err.message || 'เชื่อมต่อ LiveKit ไม่สำเร็จ')
+            setConnected(false)
+            setToken('')
+          }}
+          style={{ display: 'contents' }}
+        >
+          <RoomAudioRenderer />
+          <AudioUnlockBridge />
+          <PlayerSyncBridge />
+          <MicToggleButton />
+        </LiveKitRoom>
+      ) : (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            void connectRoom()
+          }}
+          disabled={connecting}
+          title="เชื่อมต่อห้องใหม่"
+          aria-label="เชื่อมต่อห้องใหม่"
+          className="hud-icon-btn"
+          style={{ cursor: connecting ? 'wait' : 'pointer' }}
+        >
+          <RefreshCw size={14} />
+        </button>
+      )}
     </div>
   )
 }

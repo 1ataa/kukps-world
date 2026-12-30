@@ -21,31 +21,35 @@ export default function ChatInput() {
       onSubmit={handleSubmit}
       onKeyDown={stopKeyPropagation}
       onKeyUp={stopKeyPropagation}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
       style={{
         display: 'flex',
         alignItems: 'center',
         gap: 6,
-        padding: '4px 6px 4px 12px',
+        padding: '3px 4px 3px 12px',
         borderRadius: 999,
-        background: 'rgba(255, 255, 255, 0.85)',
+        background: 'rgba(15, 23, 42, 0.50)',
         backdropFilter: 'blur(8px)',
         WebkitBackdropFilter: 'blur(8px)',
-        border: '1px solid #10B981',
-        boxShadow: '0 6px 20px rgba(16, 185, 129, 0.14)',
+        border: '1px solid rgba(255, 255, 255, 0.16)',
+        boxShadow: '0 4px 14px rgba(0, 0, 0, 0.16)',
       }}
     >
       <input
         type="text"
         value={chatText}
         onChange={(e) => setChatText(e.target.value)}
-        placeholder="พิมพ์ข้อความ... (Enter)"
+        placeholder="พิมพ์ข้อความ..."
         maxLength={80}
+        className="text-base"
         style={{
-          width: 'clamp(108px, 30vw, 170px)',
+          width: 'clamp(112px, 30vw, 176px)',
           border: 'none',
           background: 'transparent',
-          color: '#1f2937',
-          fontSize: 12,
+          color: '#f1f5f9',
+          fontSize: 16,
+          lineHeight: 1.25,
           outline: 'none',
         }}
       />
@@ -57,12 +61,13 @@ export default function ChatInput() {
           height: 28,
           borderRadius: '50%',
           border: 'none',
-          background: '#059669',
-          color: '#fff',
+          background: 'rgba(52, 168, 130, 0.84)',
+          color: '#f8fafc',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
           cursor: 'pointer',
+          flexShrink: 0,
         }}
       >
         <Send size={13} />
