@@ -119,7 +119,8 @@ function getValidMoves(
   const moves: CheckersMove[] = []
 
   if (piece.k) {
-    // Flying King (ฮอส): slides any distance diagonally; can capture distant enemy and land on the next empty square
+    // King (ฮอส): slides any number of empty squares diagonally,
+    // but captures ONLY an immediately adjacent diagonal enemy and lands on the next adjacent empty square.
     const dirs: Array<[number, number]> = [
       [-1, -1],
       [-1, 1],
@@ -127,25 +128,26 @@ function getValidMoves(
       [1, 1],
     ]
     for (const [dr, dc] of dirs) {
-      let nr = row + dr
-      let nc = col + dc
-      while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-        const cell = board[nr][nc]
-        if (!cell) {
-          if (!capturesOnly) {
+      const adjR = row + dr
+      const adjC = col + dc
+      if (adjR < 0 || adjR >= 8 || adjC < 0 || adjC >= 8) continue
+
+      const adjCell = board[adjR][adjC]
+      if (!adjCell) {
+        if (!capturesOnly) {
+          let nr = adjR
+          let nc = adjC
+          while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && !board[nr][nc]) {
             moves.push({ r: nr, c: nc })
+            nr += dr
+            nc += dc
           }
-          nr += dr
-          nc += dc
-        } else {
-          if (cell.c !== piece.c) {
-            const jr = nr + dr
-            const jc = nc + dc
-            if (jr >= 0 && jr < 8 && jc >= 0 && jc < 8 && !board[jr][jc]) {
-              moves.push({ r: jr, c: jc, capture: [nr, nc] })
-            }
-          }
-          break
+        }
+      } else if (adjCell.c !== piece.c) {
+        const jr = adjR + dr
+        const jc = adjC + dc
+        if (jr >= 0 && jr < 8 && jc >= 0 && jc < 8 && !board[jr][jc]) {
+          moves.push({ r: jr, c: jc, capture: [adjR, adjC] })
         }
       }
     }

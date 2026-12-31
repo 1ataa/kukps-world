@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Backpack, Coins, Fish, ShoppingBag, Sparkles, X } from 'lucide-react'
+import { Backpack, Coins, Fish, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react'
 import {
   INVENTORY_MAX_SLOTS,
   RARITY_META,
   clearLastCatch,
+  deleteInventoryItem,
   economyState,
   getGiftDef,
   isFishItemId,
@@ -290,10 +291,14 @@ type InventoryTab = 'fish' | 'gift' | 'tools'
 export function InventoryModal() {
   const eco = useEconomySnapshot()
   const [activeTab, setActiveTab] = useState<InventoryTab>('fish')
+  const [deleteMode, setDeleteMode] = useState(false)
 
   useEffect(() => {
     if (eco.inventoryOpen) {
       setActiveTab('fish')
+      setDeleteMode(false)
+    } else {
+      setDeleteMode(false)
     }
   }, [eco.inventoryOpen])
 
@@ -387,28 +392,57 @@ export function InventoryModal() {
                 </div>
               </div>
 
-              {canHold && (
+              {deleteMode ? (
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation()
-                    toggleHoldItem(item.id)
+                    deleteInventoryItem(item.id)
                   }}
+                  aria-label={`ลบ ${item.name}`}
                   style={{
-                    padding: '5px 12px',
+                    padding: '5px 11px',
                     borderRadius: 999,
-                    border: `1px solid ${isGift ? '#ec4899' : '#059669'}`,
-                    background: isHeld ? (isGift ? '#ec4899' : '#059669') : '#ffffff',
-                    color: isHeld ? '#ffffff' : isGift ? '#be185d' : '#047857',
+                    border: '1px solid #ef4444',
+                    background: '#fef2f2',
+                    color: '#dc2626',
                     fontSize: 11.5,
                     fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
                     cursor: 'pointer',
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {isHeld ? 'เก็บ' : 'ถือ'}
+                  <Trash2 size={12} />
+                  <span>ลบ</span>
                 </button>
+              ) : (
+                canHold && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleHoldItem(item.id)
+                    }}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: 999,
+                      border: `1px solid ${isGift ? '#ec4899' : '#059669'}`,
+                      background: isHeld ? (isGift ? '#ec4899' : '#059669') : '#ffffff',
+                      color: isHeld ? '#ffffff' : isGift ? '#be185d' : '#047857',
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {isHeld ? 'เก็บ' : 'ถือ'}
+                  </button>
+                )
               )}
             </div>
           )
@@ -461,25 +495,55 @@ export function InventoryModal() {
               ช่องเก็บของ {eco.inventory.length}/{INVENTORY_MAX_SLOTS} • เงิน {eco.money.toLocaleString()} ฿
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setInventoryOpen(false)}
-            aria-label="ปิด"
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: '50%',
-              border: 'none',
-              background: 'rgba(0,0,0,0.07)',
-              color: '#374151',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-            }}
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {activeTab !== 'tools' && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setDeleteMode((prev) => !prev)
+                }}
+                style={{
+                  height: 28,
+                  padding: '0 10px',
+                  borderRadius: 999,
+                  border: deleteMode ? '1px solid #dc2626' : '1px solid rgba(239, 68, 68, 0.35)',
+                  background: deleteMode ? '#dc2626' : '#fef2f2',
+                  color: deleteMode ? '#ffffff' : '#b91c1c',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <Trash2 size={12} />
+                <span>{deleteMode ? 'เสร็จสิ้น' : 'ลบไอเทม'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setInventoryOpen(false)}
+              aria-label="ปิด"
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: '50%',
+                border: 'none',
+                background: 'rgba(0,0,0,0.07)',
+                color: '#374151',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Category Tabs: ปลา / ของขวัญ / อุปกรณ์ */}

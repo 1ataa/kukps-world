@@ -518,7 +518,8 @@ export function GiftInteractionHud() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
-      if (e.code === 'KeyG' && economyState.heldItemId && nearestTarget && !isPhotoMode) {
+      // Use KeyH for Give Gift so it never collides with KeyG (Show Off)
+      if (e.code === 'KeyH' && economyState.heldItemId && nearestTarget && !isPhotoMode) {
         e.preventDefault()
         void handleGiveGift()
       }
@@ -543,29 +544,30 @@ export function GiftInteractionHud() {
           }}
           style={{
             position: 'fixed',
-            bottom: 72,
+            bottom: 122,
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: 92,
-            height: 40,
-            padding: '0 18px',
+            zIndex: 93,
+            height: 38,
+            padding: '0 16px',
             borderRadius: 999,
             border: '1.5px solid #ec4899',
             background: 'rgba(253, 242, 248, 0.96)',
             backdropFilter: 'blur(8px)',
             WebkitBackdropFilter: 'blur(8px)',
             color: '#be185d',
-            fontSize: 13.5,
+            fontSize: 13,
             fontWeight: 800,
             display: 'inline-flex',
             alignItems: 'center',
             gap: 6,
             cursor: 'pointer',
             boxShadow: '0 8px 24px rgba(236, 72, 153, 0.24)',
+            whiteSpace: 'nowrap',
           }}
         >
-          <Gift size={16} />
-          <span>ให้ {nearestTarget.name} (G)</span>
+          <Gift size={15} />
+          <span>ให้ {nearestTarget.name} (H)</span>
         </button>
       )}
 

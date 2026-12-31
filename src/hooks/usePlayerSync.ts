@@ -350,6 +350,7 @@ export interface LocalPlayerTransform {
   heldItemScale?: number
   showOffAt?: number | null
   money?: number
+  fishCount?: number
   onlineSeconds?: number
   bio?: string
   isOwner?: boolean
@@ -397,6 +398,7 @@ interface PositionPacket {
   heldItemScale?: number
   showOffAt?: number | null
   money?: number
+  fishCount?: number
   onlineSeconds?: number
   bio?: string
   isOwner?: boolean
@@ -588,6 +590,7 @@ export const localPlayerState: LocalPlayerTransform = {
   heldItemScale: undefined,
   showOffAt: null,
   money: economyState.money,
+  fishCount: economyState.fishCount,
   onlineSeconds: onlineBaseSeconds,
   bio: loadLocalBio(),
   isOwner: loadInitialOwnerVerified(),
@@ -824,6 +827,9 @@ let selectedProfileId: string | null = null
 let incomingHandHoldReq: IncomingHandHoldRequest | null = null
 let incomingHandHoldTimer: number | null = null
 let pendingOutgoingReq: { reqId: string; toId: string; ts: number } | null = null
+let handHoldStartedAt = 0
+let handHoldPeerConfirmed = false
+const HAND_HOLD_HANDSHAKE_GRACE_MS = 3500
 const seenHandHoldReqIds = new Set<string>()
 
 function notifyHandHoldListeners() {
@@ -918,6 +924,8 @@ export function stopHandHolding(broadcast = true) {
   if (!peerId && !localPlayerState.holdingRole) return
   localPlayerState.holdingWithId = null
   localPlayerState.holdingRole = null
+  handHoldStartedAt = 0
+  handHoldPeerConfirmed = false
   pendingOutgoingReq = null
   if (broadcast && peerId) {
     const fromId = getLocalIdentity()
@@ -987,6 +995,8 @@ export function acceptHandHoldRequest() {
   // Requester becomes leader, accepter becomes follower (walking beside leader)
   localPlayerState.holdingWithId = req.fromId
   localPlayerState.holdingRole = 'follower'
+  handHoldStartedAt = Date.now()
+  handHoldPeerConfirmed = false
   sendHandHoldFn?.({
     type: 'hand_hold_accept',
     reqId: req.reqId,
@@ -1390,11 +1400,16 @@ export function usePlayerSync() {
     let lastSentIsOwner = false
     let lastSentAt = 0
 
-    // Keep local money mirrored into localPlayerState without spamming packets
+    // Keep local money & fishCount mirrored into localPlayerState without spamming packets
     localPlayerState.money = economyState.money
+    localPlayerState.fishCount = economyState.fishCount
     const unsubEconomy = subscribeEconomy(() => {
-      if (localPlayerState.money !== economyState.money) {
+      if (
+        localPlayerState.money !== economyState.money ||
+        localPlayerState.fishCount !== economyState.fishCount
+      ) {
         localPlayerState.money = economyState.money
+        localPlayerState.fishCount = economyState.fishCount
         localProfileVersion += 1
       }
       // If user equips a rod or switches away from a secret_* item, keep state in sync
@@ -1545,6 +1560,7 @@ export function usePlayerSync() {
           ...(includeProfile
             ? {
                 money: Math.max(0, Math.floor(Number(economyState.money) || 0)),
+                fishCount: Math.max(0, Math.floor(Number(economyState.fishCount) || 0)),
                 bio: localPlayerState.bio ?? '',
               }
             : {}),
@@ -1685,6 +1701,8 @@ export function usePlayerSync() {
             }
             localPlayerState.holdingWithId = raw.followerId
             localPlayerState.holdingRole = 'leader'
+            handHoldStartedAt = Date.now()
+            handHoldPeerConfirmed = false
             pendingOutgoingReq = null
             notifyLocalUiListeners()
             notifyHandHoldListeners()
@@ -1844,6 +1862,10 @@ export function usePlayerSync() {
           typeof raw.money === 'number' && Number.isFinite(raw.money)
             ? Math.max(0, Math.floor(raw.money))
             : existing?.money
+        const fishCount =
+          typeof raw.fishCount === 'number' && Number.isFinite(raw.fishCount)
+            ? Math.max(0, Math.floor(raw.fishCount))
+            : existing?.fishCount
         const onlineSeconds =
           typeof raw.onlineSeconds === 'number' && Number.isFinite(raw.onlineSeconds)
             ? Math.max(0, Math.floor(raw.onlineSeconds))
@@ -1906,6 +1928,7 @@ export function usePlayerSync() {
           heldItemScale,
           showOffAt,
           money,
+          fishCount,
           onlineSeconds,
           bio,
           isOwner,
@@ -1916,13 +1939,20 @@ export function usePlayerSync() {
           vz,
         })
 
-        // Auto-release hand-holding if our partner sat/rode or stopped holding with us
+        // Auto-release hand-holding if our partner sat/rode or stopped holding with us.
+        // Guard against stale in-flight 'pos' packets arriving during the initial accept handshake!
         if (localPlayerState.holdingWithId === identity) {
           const peerOccupied = Boolean(occupiedSlotId || currentSeatId || ridingId)
-          const peerStopped =
-            raw.holdingWithId === null ||
-            (typeof raw.holdingWithId === 'string' && raw.holdingWithId !== room.localParticipant.identity)
-          if (peerOccupied || peerStopped) {
+          if (raw.holdingWithId === room.localParticipant.identity) {
+            handHoldPeerConfirmed = true
+          }
+          const pastGrace = Date.now() - handHoldStartedAt >= HAND_HOLD_HANDSHAKE_GRACE_MS
+          const peerExplicitlyOther =
+            typeof raw.holdingWithId === 'string' &&
+            raw.holdingWithId !== room.localParticipant.identity
+          const peerClearedAfterSync =
+            raw.holdingWithId === null && (handHoldPeerConfirmed || pastGrace)
+          if (peerOccupied || peerExplicitlyOther || peerClearedAfterSync) {
             stopHandHolding(false)
           }
         }

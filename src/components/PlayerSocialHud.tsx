@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Clock, Coins, HandHeart, User, X } from 'lucide-react'
+import { Clock, Coins, Fish, HandHeart, User, X } from 'lucide-react'
 import {
   HAND_HOLD_INTERACT_RANGE,
   acceptHandHoldRequest,
@@ -260,6 +260,30 @@ export function PlayerProfileModal() {
                 {formatOnlineLabel(peer.onlineSeconds)}
               </div>
             </div>
+          </div>
+
+          <div
+            style={{
+              gridColumn: '1 / -1',
+              padding: '8px 10px',
+              borderRadius: 11,
+              background: 'rgba(16, 185, 129, 0.12)',
+              border: '1px solid rgba(52, 211, 153, 0.28)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Fish size={14} color="#6ee7b7" />
+              <span style={{ fontSize: 11, color: 'rgba(226, 232, 240, 0.8)' }}>
+                จำนวนการตกปลา
+              </span>
+            </div>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: '#a7f3d0' }}>
+              {(typeof peer.fishCount === 'number' ? peer.fishCount : 0).toLocaleString()} รอบ
+            </span>
           </div>
         </div>
 

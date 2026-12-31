@@ -118,12 +118,13 @@ export interface CatchResult {
   timestamp: number
 }
 
-export const INVENTORY_MAX_SLOTS = 20
+export const INVENTORY_MAX_SLOTS = 40
 export const MONEY_STORAGE_KEY = 'kukps_money'
 export const INVENTORY_STORAGE_KEY = 'kukps_inventory'
 export const ROD_STORAGE_KEY = 'kukps_has_rod'
 export const HOLD_ROD_STORAGE_KEY = 'kukps_hold_rod'
 export const HELD_ITEM_STORAGE_KEY = 'kukps_held_item'
+export const FISH_COUNT_STORAGE_KEY = 'kukps_fish_count'
 export const DEFAULT_MONEY = 100
 
 export const RARITY_META: Record<FishRarity, { label: string; color: string; bg: string; border: string }> = {
@@ -267,6 +268,18 @@ function readMoney(): number {
   }
 }
 
+export function readFishCount(): number {
+  try {
+    const raw = window.localStorage.getItem(FISH_COUNT_STORAGE_KEY)
+    if (raw === null) return 0
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n < 0) return 0
+    return Math.floor(n)
+  } catch {
+    return 0
+  }
+}
+
 function readInventory(): InventoryItem[] {
   try {
     const raw = window.localStorage.getItem(INVENTORY_STORAGE_KEY)
@@ -310,6 +323,7 @@ function readHeldItem(inventory: InventoryItem[]): string | null {
 
 export interface EconomyState {
   money: number
+  fishCount: number
   inventory: InventoryItem[]
   hasFishingRod: boolean
   isHoldingRod: boolean
@@ -327,6 +341,7 @@ const initialHeldItem = readHeldItem(initialInventory)
 
 export const economyState: EconomyState = {
   money: readMoney(),
+  fishCount: readFishCount(),
   inventory: initialInventory,
   hasFishingRod: readBool(ROD_STORAGE_KEY),
   isHoldingRod: initialHeldItem ? false : readBool(HOLD_ROD_STORAGE_KEY),
@@ -450,12 +465,27 @@ export function clearHeldItemOnly() {
   notify()
 }
 
+export function deleteInventoryItem(itemId: string): boolean {
+  const idx = economyState.inventory.findIndex((i) => i.id === itemId)
+  if (idx === -1) return false
+  const next = [...economyState.inventory]
+  next.splice(idx, 1)
+  economyState.inventory = next
+  if (economyState.heldItemId === itemId) {
+    economyState.heldItemId = null
+    writeStorage(HELD_ITEM_STORAGE_KEY, '')
+  }
+  writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(next))
+  notify()
+  return true
+}
+
 export function addSecretGiftToInventory(itemId: string): { ok: boolean; message: string } {
   const gift = getGiftDef(itemId)
   if (!gift) return { ok: false, message: 'ไม่พบไอเทมนี้' }
   const existing = economyState.inventory.find((i) => i.id === gift.id)
   if (!existing && economyState.inventory.length >= INVENTORY_MAX_SLOTS) {
-    return { ok: false, message: 'กระเป๋าเต็มแล้ว (20/20 ช่อง)' }
+    return { ok: false, message: `กระเป๋าเต็มแล้ว (${INVENTORY_MAX_SLOTS}/${INVENTORY_MAX_SLOTS} ช่อง)` }
   }
   if (existing) {
     existing.quantity += 1
@@ -493,7 +523,7 @@ export function buyGiftItem(giftId: string): { ok: boolean; message: string } {
   }
   const existing = economyState.inventory.find((i) => i.id === gift.id)
   if (!existing && economyState.inventory.length >= INVENTORY_MAX_SLOTS) {
-    return { ok: false, message: 'กระเป๋าเต็มแล้ว (20/20 ช่อง)' }
+    return { ok: false, message: `กระเป๋าเต็มแล้ว (${INVENTORY_MAX_SLOTS}/${INVENTORY_MAX_SLOTS} ช่อง)` }
   }
 
   economyState.money -= gift.price
@@ -601,7 +631,9 @@ export function addCaughtItem(result: CatchResult): boolean {
       },
     ]
   }
+  economyState.fishCount = Math.max(0, Math.floor(economyState.fishCount)) + 1
   economyState.lastCatch = result
+  writeStorage(FISH_COUNT_STORAGE_KEY, String(economyState.fishCount))
   writeStorage(INVENTORY_STORAGE_KEY, JSON.stringify(economyState.inventory))
   notify()
   return true
