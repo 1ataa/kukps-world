@@ -139,6 +139,190 @@ const FISH_SPECS: Record<string, FishVisualSpec> = {
     crest: true,
     stripes: true,
   },
+
+  // --- 14 new Thai pond fish species (reusing shared low-poly geometries) ---
+  minnow: {
+    bodyColor: '#cbd5e1',
+    bellyColor: '#f8fafc',
+    finColor: '#94a3b8',
+    bodyScale: [0.24, 0.11, 0.08],
+    tailScale: 0.12,
+    dorsalScale: [0.14, 0.06, 0.02],
+  },
+  betta: {
+    bodyColor: '#2563eb',
+    bellyColor: '#60a5fa',
+    finColor: '#ec4899',
+    accentColor: '#7c3aed',
+    bodyScale: [0.26, 0.14, 0.09],
+    tailScale: 0.25,
+    dorsalScale: [0.24, 0.15, 0.025],
+    crest: true,
+  },
+  climbing_perch: {
+    bodyColor: '#657b52',
+    bellyColor: '#d9d4b8',
+    finColor: '#4c5f3d',
+    bodyScale: [0.34, 0.19, 0.12],
+    tailScale: 0.14,
+    dorsalScale: [0.3, 0.08, 0.025],
+    stripes: true,
+  },
+  guppy: {
+    bodyColor: '#f9a8d4',
+    bellyColor: '#fef9c3',
+    finColor: '#38bdf8',
+    accentColor: '#f472b6',
+    bodyScale: [0.22, 0.12, 0.08],
+    tailScale: 0.22,
+    dorsalScale: [0.16, 0.1, 0.02],
+  },
+  golden_tilapia: {
+    bodyColor: '#f59e0b',
+    bellyColor: '#fef08a',
+    finColor: '#fbbf24',
+    bodyScale: [0.4, 0.22, 0.13],
+    tailScale: 0.18,
+    dorsalScale: [0.3, 0.1, 0.03],
+  },
+  red_tilapia: {
+    bodyColor: '#ef4444',
+    bellyColor: '#fecaca',
+    finColor: '#fb7185',
+    bodyScale: [0.42, 0.23, 0.14],
+    tailScale: 0.18,
+    dorsalScale: [0.3, 0.1, 0.03],
+  },
+  walking_catfish: {
+    bodyColor: '#57534e',
+    bellyColor: '#d6d3d1',
+    finColor: '#44403c',
+    bodyScale: [0.5, 0.14, 0.15],
+    tailScale: 0.15,
+    dorsalScale: [0.42, 0.06, 0.025],
+    whiskers: true,
+  },
+  spotted_snakehead: {
+    bodyColor: '#3f6212',
+    bellyColor: '#ecfccb',
+    finColor: '#365314',
+    accentColor: '#1a2e05',
+    bodyScale: [0.56, 0.16, 0.15],
+    tailScale: 0.17,
+    dorsalScale: [0.46, 0.08, 0.025],
+    spots: true,
+    stripes: true,
+  },
+  kohaku_koi: {
+    bodyColor: '#ffffff',
+    bellyColor: '#fffbeb',
+    finColor: '#ef4444',
+    accentColor: '#dc2626',
+    bodyScale: [0.64, 0.24, 0.22],
+    tailScale: 0.26,
+    dorsalScale: [0.32, 0.13, 0.03],
+    spots: true,
+    whiskers: true,
+  },
+  sturgeon: {
+    bodyColor: '#475569',
+    bellyColor: '#e2e8f0',
+    finColor: '#334155',
+    accentColor: '#94a3b8',
+    bodyScale: [0.76, 0.18, 0.18],
+    tailScale: 0.28,
+    dorsalScale: [0.52, 0.1, 0.03],
+    whiskers: true,
+  },
+  pufferfish: {
+    bodyColor: '#fde047',
+    bellyColor: '#fffbeb',
+    finColor: '#f59e0b',
+    accentColor: '#a16207',
+    bodyScale: [0.34, 0.34, 0.34],
+    tailScale: 0.14,
+    dorsalScale: [0.14, 0.1, 0.03],
+    spots: true,
+  },
+  mini_stingray: {
+    bodyColor: '#64748b',
+    bellyColor: '#f1f5f9',
+    finColor: '#475569',
+    accentColor: '#38bdf8',
+    bodyScale: [0.46, 0.08, 0.44],
+    tailScale: 0.34,
+    dorsalScale: [0.12, 0.04, 0.03],
+    spots: true,
+  },
+  golden_arowana: {
+    bodyColor: '#eab308',
+    bellyColor: '#fef08a',
+    finColor: '#f97316',
+    accentColor: '#fde047',
+    emissive: '#f59e0b',
+    emissiveIntensity: 0.32,
+    bodyScale: [0.84, 0.22, 0.16],
+    tailScale: 0.28,
+    dorsalScale: [0.58, 0.12, 0.03],
+    whiskers: true,
+    crest: true,
+  },
+  emperor_koi: {
+    bodyColor: '#fef2f2',
+    bellyColor: '#ffffff',
+    finColor: '#f59e0b',
+    accentColor: '#b91c1c',
+    emissive: '#fbbf24',
+    emissiveIntensity: 0.28,
+    bodyScale: [0.74, 0.28, 0.24],
+    tailScale: 0.3,
+    dorsalScale: [0.36, 0.15, 0.035],
+    spots: true,
+    whiskers: true,
+    crest: true,
+  },
+}
+
+// Lightweight shared low-poly geometries & materials for Crocodile (no pointLight)
+const CROC_BODY_GEO = new THREE.BoxGeometry(0.95, 0.22, 0.34)
+const CROC_BELLY_GEO = new THREE.BoxGeometry(0.88, 0.08, 0.28)
+const CROC_SNOUT_GEO = new THREE.BoxGeometry(0.48, 0.14, 0.22)
+const CROC_TAIL_1_GEO = new THREE.BoxGeometry(0.48, 0.16, 0.22)
+const CROC_TAIL_2_GEO = new THREE.BoxGeometry(0.38, 0.1, 0.13)
+const CROC_LEG_GEO = new THREE.BoxGeometry(0.11, 0.16, 0.11)
+const CROC_RIDGE_GEO = new THREE.BoxGeometry(0.11, 0.07, 0.09)
+const CROC_EYE_BUMP_GEO = new THREE.BoxGeometry(0.08, 0.07, 0.08)
+const CROC_GREEN_MAT = new THREE.MeshStandardMaterial({ color: '#2f5d34', roughness: 0.86, flatShading: true })
+const CROC_DARK_MAT = new THREE.MeshStandardMaterial({ color: '#1e3f23', roughness: 0.88, flatShading: true })
+const CROC_BELLY_MAT = new THREE.MeshStandardMaterial({ color: '#d9e3b8', roughness: 0.88, flatShading: true })
+const CROC_EYE_MAT = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.35 })
+const NOOP_RAYCAST = () => null
+
+function HeldCrocodileVisual() {
+  return (
+    <group>
+      <mesh geometry={CROC_BODY_GEO} material={CROC_GREEN_MAT} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={CROC_BELLY_GEO} material={CROC_BELLY_MAT} position={[0, -0.1, 0]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={CROC_SNOUT_GEO} material={CROC_GREEN_MAT} position={[0.66, -0.02, 0]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={CROC_EYE_BUMP_GEO} material={CROC_EYE_MAT} position={[0.45, 0.12, 0.09]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={CROC_EYE_BUMP_GEO} material={CROC_EYE_MAT} position={[0.45, 0.12, -0.09]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={CROC_TAIL_1_GEO} material={CROC_GREEN_MAT} position={[-0.66, -0.02, 0]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={CROC_TAIL_2_GEO} material={CROC_DARK_MAT} position={[-1.02, -0.04, 0]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={CROC_LEG_GEO} material={CROC_DARK_MAT} position={[0.28, -0.14, 0.18]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={CROC_LEG_GEO} material={CROC_DARK_MAT} position={[0.28, -0.14, -0.18]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={CROC_LEG_GEO} material={CROC_DARK_MAT} position={[-0.28, -0.14, 0.18]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={CROC_LEG_GEO} material={CROC_DARK_MAT} position={[-0.28, -0.14, -0.18]} raycast={NOOP_RAYCAST} />
+      {[-0.32, -0.1, 0.12, 0.32].map((rx) => (
+        <mesh
+          key={rx}
+          geometry={CROC_RIDGE_GEO}
+          material={CROC_DARK_MAT}
+          position={[rx, 0.13, 0]}
+          raycast={NOOP_RAYCAST}
+        />
+      ))}
+    </group>
+  )
 }
 
 // Module-level shared geometries for smooth mobile/iPad Safari FPS
@@ -215,6 +399,7 @@ export default function HeldFishModel({ fishId, isShowingOff = false }: HeldFish
     }
   })
 
+  const isCrocodile = fishId === 'crocodile'
   const [bx, by, bz] = spec.bodyScale
   const headX = bx * 0.72
   const tailX = -bx * 0.95
@@ -222,6 +407,10 @@ export default function HeldFishModel({ fishId, isShowingOff = false }: HeldFish
   return (
     <group position={isShowingOff ? [0, 2.38, 0.2] : [0, 1.0, 0.54]}>
       <group ref={fishGroupRef}>
+        {isCrocodile ? (
+          <HeldCrocodileVisual />
+        ) : (
+        <>
         {/* Main low-poly fish body */}
         <mesh geometry={BODY_GEO} material={mats.body} scale={[bx, by, bz]} castShadow />
 
@@ -328,6 +517,8 @@ export default function HeldFishModel({ fishId, isShowingOff = false }: HeldFish
             rotation={[0, 0, -0.35]}
             scale={[0.14, 0.26, 0.08]}
           />
+        )}
+        </>
         )}
       </group>
 

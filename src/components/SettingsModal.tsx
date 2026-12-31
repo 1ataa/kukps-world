@@ -27,24 +27,35 @@ import {
 import {
   AVATAR_STORAGE_KEY,
   BIO_STORAGE_KEY,
+  DEFAULT_AVATAR,
   MAX_BIO_LENGTH,
   ONLINE_SECONDS_STORAGE_KEY,
+  getLiveOnlineSeconds,
+  loadAvatarConfig,
   loadLocalBio,
+  loadOnlineSeconds,
+  normalizeAvatar,
   sanitizeBio,
   setLocalBio,
+  type AvatarConfig,
 } from '../hooks/usePlayerSync'
 import {
   INVENTORY_MAX_SLOTS,
   INVENTORY_STORAGE_KEY,
   MONEY_STORAGE_KEY,
+  economyState,
+  getCatchDef,
+  getGiftDef,
+  type InventoryItem,
 } from '../hooks/useGameEconomy'
 import { copyTextWithFallback } from './InAppBrowserBanner'
 import { usePwaInstall } from '../hooks/usePwaInstall'
 
-const TRANSFER_PREFIX = 'KUKPS1:'
+const TRANSFER_PREFIX_V1 = 'KUKPS1:'
+const TRANSFER_PREFIX_V2 = 'KUKPS2:'
 const PLAYER_NAME_KEY = 'kukps-player-name'
 
-interface TransferPayload {
+interface TransferPayloadV1 {
   v: 1
   data: {
     money?: number
@@ -56,8 +67,7 @@ interface TransferPayload {
   }
 }
 
-function encodeUtf8Base64(text: string): string {
-  const bytes = new TextEncoder().encode(text)
+function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i])
@@ -65,158 +75,387 @@ function encodeUtf8Base64(text: string): string {
   return window.btoa(binary)
 }
 
-function decodeUtf8Base64(b64: string): string {
+function base64ToBytes(b64: string): Uint8Array {
   const binary = window.atob(b64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i)
   }
-  return new TextDecoder().decode(bytes)
+  return bytes
 }
 
-export function buildTransferCode(): string {
-  const data: TransferPayload['data'] = {}
+function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+}
+
+function base64UrlToBytes(b64url: string): Uint8Array {
+  const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/')
+  const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4))
+  return base64ToBytes(b64 + pad)
+}
+
+function encodeUtf8Base64(text: string): string {
+  return bytesToBase64(new TextEncoder().encode(text))
+}
+
+function decodeUtf8Base64(b64: string): string {
+  return new TextDecoder().decode(base64ToBytes(b64))
+}
+
+async function deflateRawBytes(input: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined') return null
+  try {
+    const cs = new CompressionStream('deflate-raw')
+    const writer = cs.writable.getWriter()
+    await writer.write(new Uint8Array(input))
+    await writer.close()
+    const buf = await new Response(cs.readable).arrayBuffer()
+    return new Uint8Array(buf)
+  } catch {
+    return null
+  }
+}
+
+async function inflateRawBytes(input: Uint8Array): Promise<Uint8Array> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('DecompressionStream not supported')
+  }
+  const ds = new DecompressionStream('deflate-raw')
+  const writer = ds.writable.getWriter()
+  await writer.write(new Uint8Array(input))
+  await writer.close()
+  const buf = await new Response(ds.readable).arrayBuffer()
+  return new Uint8Array(buf)
+}
+
+function readCurrentExportSnapshot(): {
+  money: number
+  onlineSeconds: number
+  playerName: string
+  bio: string
+  avatar: AvatarConfig
+  inventory: InventoryItem[]
+} {
+  let money = Math.max(0, Math.floor(Number(economyState.money) || 0))
   try {
     const rawMoney = window.localStorage.getItem(MONEY_STORAGE_KEY)
-    if (rawMoney !== null) {
+    if (rawMoney !== null && rawMoney.trim() !== '') {
       const m = Number(rawMoney)
-      if (Number.isFinite(m) && m >= 0) data.money = Math.floor(m)
+      if (Number.isFinite(m) && m >= 0) money = Math.floor(m)
     }
+  } catch {
+    // fallback to live economyState.money
+  }
 
+  const onlineSeconds = Math.max(
+    0,
+    Math.floor(Math.max(loadOnlineSeconds(), getLiveOnlineSeconds())),
+  )
+
+  let playerName = ''
+  try {
+    playerName = (window.localStorage.getItem(PLAYER_NAME_KEY) ?? '').trim().slice(0, 24)
+  } catch {
+    // ignore
+  }
+
+  const bio = loadLocalBio()
+  const avatar = loadAvatarConfig()
+
+  let inventory: InventoryItem[] = [...economyState.inventory]
+  try {
     const rawInv = window.localStorage.getItem(INVENTORY_STORAGE_KEY)
     if (rawInv) {
       const parsed = JSON.parse(rawInv)
-      if (Array.isArray(parsed)) data.inventory = parsed
-    }
-
-    const rawAvatar = window.localStorage.getItem(AVATAR_STORAGE_KEY)
-    if (rawAvatar) {
-      const parsed = JSON.parse(rawAvatar)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        data.avatarConfig = parsed as Record<string, unknown>
+      if (Array.isArray(parsed)) {
+        inventory = parsed
+          .filter(
+            (x): x is InventoryItem =>
+              Boolean(
+                x &&
+                  typeof x.id === 'string' &&
+                  typeof x.quantity === 'number' &&
+                  Number.isFinite(x.quantity) &&
+                  x.quantity > 0,
+              ),
+          )
+          .slice(0, INVENTORY_MAX_SLOTS)
       }
     }
-
-    const rawBio = window.localStorage.getItem(BIO_STORAGE_KEY)
-    if (rawBio !== null) {
-      data.bio = sanitizeBio(rawBio)
-    }
-
-    const rawOnline = window.localStorage.getItem(ONLINE_SECONDS_STORAGE_KEY)
-    if (rawOnline !== null) {
-      const s = Number(rawOnline)
-      if (Number.isFinite(s) && s >= 0) data.onlineSeconds = Math.floor(s)
-    }
-
-    const rawName = window.localStorage.getItem(PLAYER_NAME_KEY)
-    if (rawName && rawName.trim()) {
-      data.playerName = rawName.trim().slice(0, 24)
-    }
   } catch {
-    // Ignore storage read errors
+    // fallback to live economyState.inventory
   }
 
-  // Strictly NEVER include kukps_owner_verified_hash in export codes
-  const payload: TransferPayload = { v: 1, data }
-  return `${TRANSFER_PREFIX}${encodeUtf8Base64(JSON.stringify(payload))}`
+  return { money, onlineSeconds, playerName, bio, avatar, inventory }
 }
 
-function validateAndApplyTransferCode(rawCode: string): { ok: boolean; message: string } {
+function packAvatarCompact(a: AvatarConfig): unknown[] {
+  return [
+    a.skin,
+    a.hairColor,
+    a.hairStyle,
+    a.shirt,
+    a.shirtStyle,
+    a.showTie ? 1 : 0,
+    a.tieColor,
+    a.pants,
+    a.bottomStyle,
+    a.shoes,
+    a.bag,
+    a.hat,
+    a.hatColor,
+    a.glasses,
+  ]
+}
+
+function unpackAvatarCompact(arr: unknown[]): AvatarConfig {
+  return normalizeAvatar({
+    skin: typeof arr[0] === 'string' ? arr[0] : DEFAULT_AVATAR.skin,
+    hairColor: typeof arr[1] === 'string' ? arr[1] : DEFAULT_AVATAR.hairColor,
+    hairStyle: typeof arr[2] === 'string' ? (arr[2] as AvatarConfig['hairStyle']) : DEFAULT_AVATAR.hairStyle,
+    shirt: typeof arr[3] === 'string' ? arr[3] : DEFAULT_AVATAR.shirt,
+    shirtStyle: typeof arr[4] === 'string' ? (arr[4] as AvatarConfig['shirtStyle']) : DEFAULT_AVATAR.shirtStyle,
+    showTie: arr[5] === 1 || arr[5] === true,
+    tieColor: typeof arr[6] === 'string' ? arr[6] : DEFAULT_AVATAR.tieColor,
+    pants: typeof arr[7] === 'string' ? arr[7] : DEFAULT_AVATAR.pants,
+    bottomStyle: typeof arr[8] === 'string' ? (arr[8] as AvatarConfig['bottomStyle']) : DEFAULT_AVATAR.bottomStyle,
+    shoes: typeof arr[9] === 'string' ? arr[9] : DEFAULT_AVATAR.shoes,
+    bag: typeof arr[10] === 'string' ? arr[10] : DEFAULT_AVATAR.bag,
+    hat: typeof arr[11] === 'string' ? (arr[11] as AvatarConfig['hat']) : DEFAULT_AVATAR.hat,
+    hatColor: typeof arr[12] === 'string' ? arr[12] : DEFAULT_AVATAR.hatColor,
+    glasses: typeof arr[13] === 'string' ? (arr[13] as AvatarConfig['glasses']) : DEFAULT_AVATAR.glasses,
+  })
+}
+
+function reconstructInventoryItem(id: string, qty: number, lastWeight?: number): InventoryItem {
+  const gift = getGiftDef(id)
+  if (gift) {
+    return {
+      id: gift.id,
+      name: gift.name,
+      icon: gift.icon,
+      rarity: gift.isSpecial ? 'legendary' : 'uncommon',
+      price: gift.price,
+      quantity: qty,
+      category: 'gift',
+    }
+  }
+  const catchDef = getCatchDef(id)
+  if (catchDef) {
+    return {
+      id: catchDef.id,
+      name: catchDef.name,
+      icon: catchDef.icon,
+      rarity: catchDef.rarity,
+      price: catchDef.price,
+      quantity: qty,
+      ...(typeof lastWeight === 'number' && Number.isFinite(lastWeight) ? { lastWeight } : {}),
+    }
+  }
+  return {
+    id,
+    name: id,
+    icon: '🎁',
+    rarity: 'common',
+    price: 0,
+    quantity: qty,
+  }
+}
+
+/** Synchronous KUKPS1 fallback encoder (never includes kukps_owner_verified_hash). */
+export function buildTransferCode(): string {
+  const snap = readCurrentExportSnapshot()
+  const payload: TransferPayloadV1 = {
+    v: 1,
+    data: {
+      money: snap.money,
+      inventory: snap.inventory,
+      avatarConfig: snap.avatar as unknown as Record<string, unknown>,
+      bio: snap.bio,
+      onlineSeconds: snap.onlineSeconds,
+      ...(snap.playerName ? { playerName: snap.playerName } : {}),
+    },
+  }
+  return `${TRANSFER_PREFIX_V1}${encodeUtf8Base64(JSON.stringify(payload))}`
+}
+
+/** Preferred compact KUKPS2 (deflate-raw + Base64URL), falling back to KUKPS1 if unsupported. */
+export async function buildTransferCodeAsync(): Promise<string> {
+  const snap = readCurrentExportSnapshot()
+  const invCompact = snap.inventory.map((it) =>
+    typeof it.lastWeight === 'number' && Number.isFinite(it.lastWeight)
+      ? [it.id, Math.max(1, Math.floor(it.quantity)), it.lastWeight]
+      : [it.id, Math.max(1, Math.floor(it.quantity))],
+  )
+  // Positional compact array (strictly NEVER includes kukps_owner_verified_hash)
+  const compactTuple = [
+    2,
+    snap.money,
+    snap.onlineSeconds,
+    snap.playerName,
+    snap.bio,
+    packAvatarCompact(snap.avatar),
+    invCompact,
+  ]
+  const rawBytes = new TextEncoder().encode(JSON.stringify(compactTuple))
+  const compressed = await deflateRawBytes(rawBytes)
+  if (compressed) {
+    return `${TRANSFER_PREFIX_V2}${bytesToBase64Url(compressed)}`
+  }
+  return buildTransferCode()
+}
+
+async function validateAndApplyTransferCode(
+  rawCode: string,
+): Promise<{ ok: boolean; message: string }> {
   const cleaned = rawCode.trim()
-  if (!cleaned.startsWith(TRANSFER_PREFIX)) {
-    return { ok: false, message: 'รูปแบบโค้ดไม่ถูกต้อง (ต้องขึ้นต้นด้วย KUKPS1:)' }
+  const isV2 = /^kukps2:/i.test(cleaned)
+  const isV1 = /^kukps1:/i.test(cleaned)
+  if (!isV2 && !isV1) {
+    return { ok: false, message: 'รูปแบบโค้ดไม่ถูกต้อง (ต้องขึ้นต้นด้วย KUKPS2: หรือ KUKPS1:)' }
   }
 
-  let parsed: unknown
-  try {
-    const b64 = cleaned.slice(TRANSFER_PREFIX.length).trim()
-    if (!b64) return { ok: false, message: 'โค้ดย้ายตัวว่างเปล่า' }
-    const jsonText = decodeUtf8Base64(b64)
-    parsed = JSON.parse(jsonText)
-  } catch {
-    return { ok: false, message: 'ถอดรหัสโค้ดไม่สำเร็จ กรุณาตรวจสอบโค้ดอีกครั้ง' }
-  }
+  // Strip prefix case-insensitively WITHOUT altering the Base64 payload's case!
+  const body = cleaned.replace(/^kukps[12]:/i, '').replace(/\s+/g, '')
+  if (!body) return { ok: false, message: 'โค้ดย้ายตัวว่างเปล่า' }
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, message: 'ข้อมูลในโค้ดไม่สมบูรณ์' }
-  }
-
-  const obj = parsed as { v?: unknown; data?: unknown }
-  if (obj.v !== 1 || !obj.data || typeof obj.data !== 'object' || Array.isArray(obj.data)) {
-    return { ok: false, message: 'เวอร์ชันโค้ดไม่รองรับ' }
-  }
-
-  const d = obj.data as Record<string, unknown>
-
-  // Validate every present field before writing anything to localStorage
   let validMoney: number | undefined
-  if (d.money !== undefined) {
-    if (typeof d.money !== 'number' || !Number.isFinite(d.money) || d.money < 0) {
+  let validInventory: InventoryItem[] | undefined
+  let validAvatar: AvatarConfig | undefined
+  let validBio: string | undefined
+  let validOnlineSeconds: number | undefined
+  let validPlayerName: string | undefined
+
+  if (isV2) {
+    let parsed: unknown
+    try {
+      const compressedBytes = base64UrlToBytes(body)
+      const jsonBytes = await inflateRawBytes(compressedBytes)
+      parsed = JSON.parse(new TextDecoder().decode(jsonBytes))
+    } catch {
+      return { ok: false, message: 'ถอดรหัสโค้ด KUKPS2 ไม่สำเร็จ กรุณาตรวจสอบโค้ดอีกครั้ง' }
+    }
+
+    if (!Array.isArray(parsed) || parsed[0] !== 2) {
+      return { ok: false, message: 'เวอร์ชันโค้ดไม่รองรับ' }
+    }
+
+    const [, rawMoney, rawOnline, rawName, rawBio, rawAvatarArr, rawInvArr] = parsed
+    if (typeof rawMoney !== 'number' || !Number.isFinite(rawMoney) || rawMoney < 0) {
       return { ok: false, message: 'ค่าเงินในโค้ดไม่ถูกต้อง' }
     }
-    validMoney = Math.floor(d.money)
-  }
+    validMoney = Math.floor(rawMoney)
 
-  let validInventory: unknown[] | undefined
-  if (d.inventory !== undefined) {
-    if (!Array.isArray(d.inventory)) {
-      return { ok: false, message: 'ข้อมูลกระเป๋าในโค้ดไม่ถูกต้อง' }
-    }
-    const okItems = d.inventory.every(
-      (item) =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        !Array.isArray(item) &&
-        typeof (item as { id?: unknown }).id === 'string' &&
-        typeof (item as { quantity?: unknown }).quantity === 'number' &&
-        Number.isFinite((item as { quantity: number }).quantity) &&
-        (item as { quantity: number }).quantity > 0,
-    )
-    if (!okItems) {
-      return { ok: false, message: 'รายการของในกระเป๋าไม่ถูกต้อง' }
-    }
-    validInventory = d.inventory.slice(0, INVENTORY_MAX_SLOTS)
-  }
-
-  let validAvatar: Record<string, unknown> | undefined
-  if (d.avatarConfig !== undefined) {
-    if (
-      !d.avatarConfig ||
-      typeof d.avatarConfig !== 'object' ||
-      Array.isArray(d.avatarConfig)
-    ) {
-      return { ok: false, message: 'ข้อมูลชุดแต่งตัวไม่ถูกต้อง' }
-    }
-    validAvatar = d.avatarConfig as Record<string, unknown>
-  }
-
-  let validBio: string | undefined
-  if (d.bio !== undefined) {
-    if (typeof d.bio !== 'string') {
-      return { ok: false, message: 'ข้อมูลแนะนำตัว (Bio) ไม่ถูกต้อง' }
-    }
-    validBio = sanitizeBio(d.bio)
-  }
-
-  let validOnlineSeconds: number | undefined
-  if (d.onlineSeconds !== undefined) {
-    if (
-      typeof d.onlineSeconds !== 'number' ||
-      !Number.isFinite(d.onlineSeconds) ||
-      d.onlineSeconds < 0
-    ) {
+    if (typeof rawOnline !== 'number' || !Number.isFinite(rawOnline) || rawOnline < 0) {
       return { ok: false, message: 'ข้อมูลเวลาออนไลน์ไม่ถูกต้อง' }
     }
-    validOnlineSeconds = Math.floor(d.onlineSeconds)
-  }
+    validOnlineSeconds = Math.floor(rawOnline)
 
-  let validPlayerName: string | undefined
-  if (d.playerName !== undefined) {
-    if (typeof d.playerName !== 'string') {
-      return { ok: false, message: 'ชื่อผู้เล่นไม่ถูกต้อง' }
+    if (typeof rawName === 'string') {
+      const t = rawName.trim().slice(0, 24)
+      if (t) validPlayerName = t
     }
-    const trimmed = d.playerName.trim().slice(0, 24)
-    if (trimmed) validPlayerName = trimmed
+    if (typeof rawBio === 'string') {
+      validBio = sanitizeBio(rawBio)
+    }
+    if (Array.isArray(rawAvatarArr)) {
+      validAvatar = unpackAvatarCompact(rawAvatarArr)
+    }
+    if (Array.isArray(rawInvArr)) {
+      const rebuilt: InventoryItem[] = []
+      for (const entry of rawInvArr.slice(0, INVENTORY_MAX_SLOTS)) {
+        if (
+          !Array.isArray(entry) ||
+          typeof entry[0] !== 'string' ||
+          typeof entry[1] !== 'number' ||
+          !Number.isFinite(entry[1]) ||
+          entry[1] <= 0
+        ) {
+          return { ok: false, message: 'รายการของในกระเป๋าไม่ถูกต้อง' }
+        }
+        rebuilt.push(
+          reconstructInventoryItem(
+            entry[0],
+            Math.floor(entry[1]),
+            typeof entry[2] === 'number' ? entry[2] : undefined,
+          ),
+        )
+      }
+      validInventory = rebuilt
+    }
+  } else {
+    // Legacy KUKPS1 backward-compatible decoder
+    let parsed: unknown
+    try {
+      const jsonText = decodeUtf8Base64(body)
+      parsed = JSON.parse(jsonText)
+    } catch {
+      return { ok: false, message: 'ถอดรหัสโค้ดไม่สำเร็จ กรุณาตรวจสอบโค้ดอีกครั้ง' }
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, message: 'ข้อมูลในโค้ดไม่สมบูรณ์' }
+    }
+    const obj = parsed as { v?: unknown; data?: unknown }
+    if (obj.v !== 1 || !obj.data || typeof obj.data !== 'object' || Array.isArray(obj.data)) {
+      return { ok: false, message: 'เวอร์ชันโค้ดไม่รองรับ' }
+    }
+    const d = obj.data as Record<string, unknown>
+
+    if (d.money !== undefined) {
+      if (typeof d.money !== 'number' || !Number.isFinite(d.money) || d.money < 0) {
+        return { ok: false, message: 'ค่าเงินในโค้ดไม่ถูกต้อง' }
+      }
+      validMoney = Math.floor(d.money)
+    }
+    if (d.inventory !== undefined) {
+      if (!Array.isArray(d.inventory)) {
+        return { ok: false, message: 'ข้อมูลกระเป๋าในโค้ดไม่ถูกต้อง' }
+      }
+      const okItems = d.inventory.every(
+        (item) =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          !Array.isArray(item) &&
+          typeof (item as { id?: unknown }).id === 'string' &&
+          typeof (item as { quantity?: unknown }).quantity === 'number' &&
+          Number.isFinite((item as { quantity: number }).quantity) &&
+          (item as { quantity: number }).quantity > 0,
+      )
+      if (!okItems) {
+        return { ok: false, message: 'รายการของในกระเป๋าไม่ถูกต้อง' }
+      }
+      validInventory = (d.inventory as InventoryItem[]).slice(0, INVENTORY_MAX_SLOTS)
+    }
+    if (d.avatarConfig !== undefined) {
+      if (!d.avatarConfig || typeof d.avatarConfig !== 'object' || Array.isArray(d.avatarConfig)) {
+        return { ok: false, message: 'ข้อมูลชุดแต่งตัวไม่ถูกต้อง' }
+      }
+      validAvatar = normalizeAvatar(d.avatarConfig as Partial<AvatarConfig>)
+    }
+    if (d.bio !== undefined) {
+      if (typeof d.bio !== 'string') {
+        return { ok: false, message: 'ข้อมูลแนะนำตัว (Bio) ไม่ถูกต้อง' }
+      }
+      validBio = sanitizeBio(d.bio)
+    }
+    if (d.onlineSeconds !== undefined) {
+      if (
+        typeof d.onlineSeconds !== 'number' ||
+        !Number.isFinite(d.onlineSeconds) ||
+        d.onlineSeconds < 0
+      ) {
+        return { ok: false, message: 'ข้อมูลเวลาออนไลน์ไม่ถูกต้อง' }
+      }
+      validOnlineSeconds = Math.floor(d.onlineSeconds)
+    }
+    if (d.playerName !== undefined) {
+      if (typeof d.playerName !== 'string') {
+        return { ok: false, message: 'ชื่อผู้เล่นไม่ถูกต้อง' }
+      }
+      const trimmed = d.playerName.trim().slice(0, 24)
+      if (trimmed) validPlayerName = trimmed
+    }
   }
 
   try {
@@ -449,22 +688,24 @@ export function SettingsButtonAndPopover() {
   const voicePct = s.voiceMuted ? 0 : Math.round(s.voiceVolume * 100)
 
   const handleExport = () => {
-    const code = buildTransferCode()
-    setExportCode(code)
-    void copyTextWithFallback(code).then((ok) => {
-      setExportNotice(ok ? 'คัดลอกโค้ดแล้ว' : 'สร้างโค้ดแล้ว (แตะค้างเพื่อคัดลอก)')
-      window.setTimeout(() => setExportNotice(null), 2600)
+    void buildTransferCodeAsync().then((code) => {
+      setExportCode(code)
+      return copyTextWithFallback(code).then((ok) => {
+        setExportNotice(ok ? 'คัดลอกโค้ดแล้ว' : 'สร้างโค้ดแล้ว (แตะค้างเพื่อคัดลอก)')
+        window.setTimeout(() => setExportNotice(null), 2600)
+      })
     })
   }
 
   const handleImport = () => {
-    const res = validateAndApplyTransferCode(importInput)
-    setImportStatus({ ok: res.ok, text: res.message })
-    if (res.ok) {
-      window.setTimeout(() => {
-        window.location.reload()
-      }, 650)
-    }
+    void validateAndApplyTransferCode(importInput).then((res) => {
+      setImportStatus({ ok: res.ok, text: res.message })
+      if (res.ok) {
+        window.setTimeout(() => {
+          window.location.reload()
+        }, 650)
+      }
+    })
   }
 
   return (
@@ -756,6 +997,11 @@ export function SettingsButtonAndPopover() {
                 value={exportCode}
                 aria-label="โค้ดย้ายตัวละคร"
                 className="text-base"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoComplete="off"
+                inputMode="text"
                 onClick={(e) => {
                   e.stopPropagation()
                   ;(e.target as HTMLTextAreaElement).select()
@@ -788,9 +1034,14 @@ export function SettingsButtonAndPopover() {
                 setImportInput(e.target.value)
                 if (importStatus) setImportStatus(null)
               }}
-              placeholder="วางโค้ด KUKPS1:... ที่นี่"
+              placeholder="วางโค้ด KUKPS2:... หรือ KUKPS1:... ที่นี่"
               aria-label="นำเข้าโค้ดย้ายตัว"
               className="text-base"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoComplete="off"
+              inputMode="text"
               onKeyDown={(e) => e.stopPropagation()}
               onKeyUp={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}

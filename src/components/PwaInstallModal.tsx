@@ -3,7 +3,7 @@ import { Check, Copy, Download, MoreVertical, X } from 'lucide-react'
 import { useAppSettings } from '../hooks/useAppSettings'
 import { usePwaInstall } from '../hooks/usePwaInstall'
 import { copyTextWithFallback } from './InAppBrowserBanner'
-import { buildTransferCode } from './SettingsModal'
+import { buildTransferCodeAsync } from './SettingsModal'
 
 function IosShareIcon() {
   return (
@@ -46,13 +46,14 @@ export default function PwaInstallModal() {
 
   const handleCopyCode = (e: React.MouseEvent) => {
     e.stopPropagation()
-    const code = buildTransferCode()
-    void copyTextWithFallback(code).then((ok) => {
-      if (ok) {
-        setCodeCopied(true)
-        window.setTimeout(() => setCodeCopied(false), 2600)
-      }
-    })
+    void buildTransferCodeAsync().then((code) =>
+      copyTextWithFallback(code).then((ok) => {
+        if (ok) {
+          setCodeCopied(true)
+          window.setTimeout(() => setCodeCopied(false), 2600)
+        }
+      }),
+    )
   }
 
   const handleCopyLink = (e: React.MouseEvent) => {

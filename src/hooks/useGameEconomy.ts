@@ -81,6 +81,16 @@ export const GIFT_CATALOG: GiftDef[] = [
     obtainableOnlyByCommand: true,
     isSpecial: true,
   },
+  {
+    id: 'secret_phra_phirun',
+    name: 'องค์พระพิรุณจิ๋ว',
+    icon: '🔱',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
 ]
 
 export const SHOP_GIFT_CATALOG: GiftDef[] = GIFT_CATALOG.filter(
@@ -126,19 +136,27 @@ export const RARITY_META: Record<FishRarity, { label: string; color: string; bg:
 
 export const FISH_TABLE: Record<FishRarity, { weight: number; items: FishDef[] }> = {
   common: {
-    weight: 60,
+    weight: 56,
     items: [
       { id: 'tilapia', name: 'ปลานิล', icon: '🐟', rarity: 'common', price: 20, minWeight: 0.4, maxWeight: 1.8 },
       { id: 'silver_barb', name: 'ปลาตะเพียน', icon: '🐠', rarity: 'common', price: 25, minWeight: 0.3, maxWeight: 1.2 },
       { id: 'catfish', name: 'ปลาดุก', icon: '🐟', rarity: 'common', price: 30, minWeight: 0.5, maxWeight: 2.1 },
+      { id: 'minnow', name: 'ปลาซิว', icon: '🐟', rarity: 'common', price: 15, minWeight: 0.05, maxWeight: 0.2 },
+      { id: 'betta', name: 'ปลากัด', icon: '🐠', rarity: 'common', price: 35, minWeight: 0.03, maxWeight: 0.08 },
+      { id: 'climbing_perch', name: 'ปลาหมอ', icon: '🐟', rarity: 'common', price: 28, minWeight: 0.2, maxWeight: 0.8 },
+      { id: 'guppy', name: 'ปลาหางนกยูง', icon: '🐠', rarity: 'common', price: 22, minWeight: 0.01, maxWeight: 0.04 },
     ],
   },
   uncommon: {
-    weight: 25,
+    weight: 26,
     items: [
       { id: 'snakehead', name: 'ปลาช่อน', icon: '🐟', rarity: 'uncommon', price: 60, minWeight: 0.9, maxWeight: 3.2 },
       { id: 'featherback', name: 'ปลากราย', icon: '🐠', rarity: 'uncommon', price: 70, minWeight: 1.0, maxWeight: 3.8 },
       { id: 'goldfish', name: 'ปลาทอง', icon: '🐡', rarity: 'uncommon', price: 50, minWeight: 0.1, maxWeight: 0.5 },
+      { id: 'golden_tilapia', name: 'ปลานิลทอง', icon: '🐠', rarity: 'uncommon', price: 85, minWeight: 0.6, maxWeight: 2.4 },
+      { id: 'red_tilapia', name: 'ปลาทับทิม', icon: '🐟', rarity: 'uncommon', price: 75, minWeight: 0.7, maxWeight: 2.6 },
+      { id: 'walking_catfish', name: 'ปลาดุกอุย', icon: '🐟', rarity: 'uncommon', price: 65, minWeight: 0.5, maxWeight: 2.2 },
+      { id: 'spotted_snakehead', name: 'ปลาช่อนลายเสือ', icon: '🐟', rarity: 'uncommon', price: 110, minWeight: 1.2, maxWeight: 4.0 },
     ],
   },
   rare: {
@@ -147,17 +165,23 @@ export const FISH_TABLE: Record<FishRarity, { weight: number; items: FishDef[] }
       { id: 'striped_catfish', name: 'ปลาสวาย', icon: '🐋', rarity: 'rare', price: 150, minWeight: 2.0, maxWeight: 8.5 },
       { id: 'koi', name: 'ปลาคาร์ป', icon: '🎏', rarity: 'rare', price: 200, minWeight: 1.2, maxWeight: 5.5 },
       { id: 'giant_gourami', name: 'ปลาแรด', icon: '🐡', rarity: 'rare', price: 180, minWeight: 1.5, maxWeight: 4.8 },
+      { id: 'kohaku_koi', name: 'ปลาคาร์ปโคอิ', icon: '🎏', rarity: 'rare', price: 260, minWeight: 1.5, maxWeight: 6.0 },
+      { id: 'sturgeon', name: 'ปลาสเตอร์เจียน', icon: '🦈', rarity: 'rare', price: 310, minWeight: 3.0, maxWeight: 12.0 },
+      { id: 'pufferfish', name: 'ปลาปักเป้า', icon: '🐡', rarity: 'rare', price: 190, minWeight: 0.4, maxWeight: 1.8 },
+      { id: 'mini_stingray', name: 'ปลากระเบนจิ๋ว', icon: '🛸', rarity: 'rare', price: 240, minWeight: 1.0, maxWeight: 4.5 },
     ],
   },
   legendary: {
-    weight: 3,
+    weight: 3.2,
     items: [
       { id: 'mekong_giant', name: 'ปลาบึก', icon: '🐳', rarity: 'legendary', price: 500, minWeight: 15, maxWeight: 65 },
       { id: 'naga_fish', name: 'ปลาพญานาค', icon: '🐉', rarity: 'legendary', price: 1000, minWeight: 8, maxWeight: 28 },
+      { id: 'golden_arowana', name: 'ปลามังกรทอง (อโรวาน่า)', icon: '🐉', rarity: 'legendary', price: 750, minWeight: 2.5, maxWeight: 9.0 },
+      { id: 'emperor_koi', name: 'ปลาคราฟจักรพรรดิ', icon: '🎏', rarity: 'legendary', price: 900, minWeight: 3.0, maxWeight: 10.5 },
     ],
   },
   trash: {
-    weight: 5,
+    weight: 4,
     items: [
       { id: 'old_boot', name: 'รองเท้าเก่า', icon: '🥾', rarity: 'trash', price: 2, minWeight: 0.4, maxWeight: 0.9 },
       { id: 'seaweed', name: 'สาหร่าย', icon: '🌿', rarity: 'trash', price: 1, minWeight: 0.1, maxWeight: 0.4 },
@@ -165,17 +189,37 @@ export const FISH_TABLE: Record<FishRarity, { weight: number; items: FishDef[] }
   },
 }
 
+// Ultra-rare special crocodile catch (~0.8% chance, lower than normal legendary)
+export const CROCODILE_DEF: FishDef = {
+  id: 'crocodile',
+  name: 'จระเข้',
+  icon: '🐊',
+  rarity: 'legendary',
+  price: 1400,
+  minWeight: 35,
+  maxWeight: 120,
+}
+
+const CROCODILE_CHANCE = 0.008
+
 const ALL_FISH_LIST: FishDef[] = [
   ...FISH_TABLE.common.items,
   ...FISH_TABLE.uncommon.items,
   ...FISH_TABLE.rare.items,
   ...FISH_TABLE.legendary.items,
+  CROCODILE_DEF,
 ]
+
+const ALL_CATCH_LIST: FishDef[] = [...ALL_FISH_LIST, ...FISH_TABLE.trash.items]
 
 const FISH_ID_SET = new Set<string>(ALL_FISH_LIST.map((f) => f.id))
 
 export function getFishDef(id: string): FishDef | undefined {
   return ALL_FISH_LIST.find((f) => f.id === id)
+}
+
+export function getCatchDef(id: string): FishDef | undefined {
+  return ALL_CATCH_LIST.find((f) => f.id === id)
 }
 
 export function isFishItemId(id: string | null | undefined): boolean {
@@ -185,6 +229,16 @@ export function isFishItemId(id: string | null | undefined): boolean {
 const TOTAL_RARITY_WEIGHT = Object.values(FISH_TABLE).reduce((sum, entry) => sum + entry.weight, 0)
 
 export function rollCatch(): CatchResult {
+  if (Math.random() < CROCODILE_CHANCE) {
+    const rawWeight =
+      CROCODILE_DEF.minWeight +
+      Math.random() * (CROCODILE_DEF.maxWeight - CROCODILE_DEF.minWeight)
+    return {
+      item: CROCODILE_DEF,
+      weight: Math.round(rawWeight * 100) / 100,
+      timestamp: Date.now(),
+    }
+  }
   let r = Math.random() * TOTAL_RARITY_WEIGHT
   let chosenRarity: FishRarity = 'common'
   for (const [rarity, entry] of Object.entries(FISH_TABLE) as Array<[FishRarity, { weight: number; items: FishDef[] }]>) {

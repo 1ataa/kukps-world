@@ -180,6 +180,7 @@ export type SecretItemId =
   | 'secret_snowman'
   | 'secret_xmas_tree'
   | 'secret_giant_fish'
+  | 'secret_phra_phirun'
 
 const SECRET_ITEM_ALIAS_MAP: Record<string, SecretItemId> = {
   elephant: 'secret_elephant',
@@ -187,6 +188,8 @@ const SECRET_ITEM_ALIAS_MAP: Record<string, SecretItemId> = {
   snowman: 'secret_snowman',
   'xmas-tree': 'secret_xmas_tree',
   'giant-fish': 'secret_giant_fish',
+  'phra-phirun': 'secret_phra_phirun',
+  phirun: 'secret_phra_phirun',
 }
 
 export function isSecretItemId(id: string | null | undefined): id is SecretItemId {
@@ -1197,7 +1200,7 @@ async function handleLocalSlashCommand(cleaned: string) {
 
   if (cmd === '/help') {
     pushLocalSystemChat(
-      'คำสั่งลับ: /spawn elephant|baby-elephant|snowman|xmas-tree|giant-fish [0.25-1.8], /spawn clear, /clear, /owner off',
+      'คำสั่งลับ: /spawn elephant|baby-elephant|snowman|xmas-tree|giant-fish|phra-phirun [0.25-1.8], /spawn clear, /clear, /owner off',
     )
     return
   }
@@ -1223,7 +1226,7 @@ async function handleLocalSlashCommand(cleaned: string) {
     }
     const secretId = SECRET_ITEM_ALIAS_MAP[sub]
     if (!secretId) {
-      pushLocalSystemChat('ไม่พบโมเดลนี้ (ลอง: elephant, baby-elephant, snowman, xmas-tree, giant-fish, clear)')
+      pushLocalSystemChat('ไม่พบโมเดลนี้ (ลอง: elephant, baby-elephant, snowman, xmas-tree, giant-fish, phra-phirun, clear)')
       return
     }
     const rawScale = parts[2] !== undefined ? Number(parts[2]) : 1
@@ -1541,7 +1544,7 @@ export function usePlayerSync() {
           ...(includeAvatar ? { a: localPlayerState.avatar } : {}),
           ...(includeProfile
             ? {
-                money: localPlayerState.money ?? economyState.money,
+                money: Math.max(0, Math.floor(Number(economyState.money) || 0)),
                 bio: localPlayerState.bio ?? '',
               }
             : {}),
@@ -1562,8 +1565,17 @@ export function usePlayerSync() {
           showOffAt,
         }
         const bytes = encoder.encode(JSON.stringify(packet))
+        // Send profile/online/owner/avatar/holding updates reliably so Leaderboard & Profile never miss them
         room.localParticipant
-          .publishData(bytes, { reliable: force || avatarChanged || holdingChanged || ownerChanged })
+          .publishData(bytes, {
+            reliable:
+              force ||
+              avatarChanged ||
+              holdingChanged ||
+              ownerChanged ||
+              includeProfile ||
+              includeOnline,
+          })
           .catch(() => {})
 
         lastSentX = localPlayerState.x
@@ -2003,14 +2015,26 @@ export function usePlayerSync() {
     // Immediately react when user adjusts voice volume/mute in Settings
     const unsubSettings = subscribeAppSettings(() => {
       applyAllRemoteVoiceVolumes()
+    // If room is already connected when this effect mounts, immediately push full state (money + onlineSeconds + bio + avatar)
+    if (room.state === ConnectionState.Connected) {
+      publishPosNow(true)
+    }
     })
 
     applyAllRemoteVoiceVolumes()
+    // If room is already connected when this effect mounts, immediately push full state (money + onlineSeconds + bio + avatar)
+    if (room.state === ConnectionState.Connected) {
+      publishPosNow(true)
+    }
 
     const timerId = window.setInterval(() => {
       publishPosNow(false)
       // Apply proximity + Settings voice volume to every remote participant's audio track via Web Audio GainNode
       applyAllRemoteVoiceVolumes()
+    // If room is already connected when this effect mounts, immediately push full state (money + onlineSeconds + bio + avatar)
+    if (room.state === ConnectionState.Connected) {
+      publishPosNow(true)
+    }
     }, SYNC_INTERVAL_MS)
 
     return () => {

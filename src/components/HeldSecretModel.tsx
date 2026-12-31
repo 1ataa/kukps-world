@@ -70,6 +70,44 @@ const GOLD_STAR_MAT = new THREE.MeshStandardMaterial({
 const BAUBLE_GOLD_MAT = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.3, metalness: 0.6 })
 const BAUBLE_BLUE_MAT = new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.3, metalness: 0.6 })
 
+// Phra Phirun pure visual shared geometries & materials (matching central pond statue, no hitbox/pointLight)
+const PHIRUN_AURA_GEO = new THREE.TorusGeometry(0.98, 0.06, 6, 18, Math.PI * 1.25)
+const PHIRUN_LOWER_GEO = new THREE.CylinderGeometry(0.32, 0.46, 0.88, 6)
+const PHIRUN_BELT_GEO = new THREE.CylinderGeometry(0.34, 0.36, 0.14, 6)
+const PHIRUN_TORSO_GEO = new THREE.CylinderGeometry(0.42, 0.3, 0.68, 6)
+const PHIRUN_SASH_GEO = new THREE.TorusGeometry(0.36, 0.045, 5, 10)
+const PHIRUN_ARM_GEO = new THREE.CylinderGeometry(0.09, 0.1, 0.62, 6)
+const PHIRUN_STAFF_GEO = new THREE.CylinderGeometry(0.04, 0.05, 2.1, 5)
+const PHIRUN_CRYSTAL_GEO = new THREE.OctahedronGeometry(0.14, 0)
+const PHIRUN_HEAD_GEO = new THREE.DodecahedronGeometry(0.26, 0)
+const PHIRUN_CROWN_BASE_GEO = new THREE.CylinderGeometry(0.22, 0.28, 0.18, 6)
+const PHIRUN_CROWN_TOP_GEO = new THREE.ConeGeometry(0.18, 0.56, 6)
+const PHIRUN_GOLD_MAT = new THREE.MeshStandardMaterial({ color: '#e8c468', roughness: 0.35, metalness: 0.42, flatShading: true })
+const PHIRUN_GOLD_BRIGHT_MAT = new THREE.MeshStandardMaterial({ color: '#f0cf75', roughness: 0.3, metalness: 0.48, flatShading: true })
+const PHIRUN_PATINA_DARK_MAT = new THREE.MeshStandardMaterial({ color: '#3c8a66', roughness: 0.48, metalness: 0.22, flatShading: true })
+const PHIRUN_PATINA_MAT = new THREE.MeshStandardMaterial({ color: '#469973', roughness: 0.45, metalness: 0.22, flatShading: true })
+const PHIRUN_HEAD_MAT = new THREE.MeshStandardMaterial({ color: '#4ba179', roughness: 0.42, metalness: 0.22, flatShading: true })
+const PHIRUN_CRYSTAL_MAT = new THREE.MeshStandardMaterial({ color: '#7bd5e8', roughness: 0.2, metalness: 0.2, flatShading: true })
+
+function HeldPhraPhirunVisual() {
+  return (
+    <group>
+      <mesh geometry={PHIRUN_AURA_GEO} material={PHIRUN_GOLD_MAT} position={[0, 1.35, -0.22]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_LOWER_GEO} material={PHIRUN_PATINA_DARK_MAT} position={[0, 0.44, 0]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={PHIRUN_BELT_GEO} material={PHIRUN_GOLD_MAT} position={[0, 0.86, 0]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_TORSO_GEO} material={PHIRUN_PATINA_MAT} position={[0, 1.24, 0]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={PHIRUN_SASH_GEO} material={PHIRUN_GOLD_BRIGHT_MAT} position={[0, 1.3, 0.04]} rotation={[0, 0, -0.6]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_ARM_GEO} material={PHIRUN_PATINA_MAT} position={[-0.46, 1.2, 0.05]} rotation={[0.25, 0, 0.28]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_ARM_GEO} material={PHIRUN_PATINA_MAT} position={[0.46, 1.24, 0.08]} rotation={[-0.35, 0, -0.22]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_STAFF_GEO} material={PHIRUN_GOLD_MAT} position={[0.58, 1.15, 0.18]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_CRYSTAL_GEO} material={PHIRUN_CRYSTAL_MAT} position={[0.58, 2.25, 0.18]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_HEAD_GEO} material={PHIRUN_HEAD_MAT} position={[0, 1.82, 0]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={PHIRUN_CROWN_BASE_GEO} material={PHIRUN_GOLD_BRIGHT_MAT} position={[0, 2.06, 0]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={PHIRUN_CROWN_TOP_GEO} material={PHIRUN_GOLD_MAT} position={[0, 2.38, 0]} raycast={NOOP_RAYCAST} />
+    </group>
+  )
+}
+
 function HeldElephantVisual({ isBaby }: { isBaby: boolean }) {
   const bodyMat = isBaby ? BABY_BODY_MAT : MOM_BODY_MAT
   const earMat = isBaby ? BABY_EAR_MAT : MOM_EAR_MAT
@@ -223,6 +261,10 @@ export default function HeldSecretModel({
     basePos = [0, 0.82, 0.58]
     showPos = [0, 2.22, 0.22]
     baseScale = 0.3
+  } else if (itemId === 'secret_phra_phirun') {
+    basePos = [0, 0.78, 0.56]
+    showPos = [0, 2.18, 0.22]
+    baseScale = 0.34
   } else {
     // Unknown secret_* id: safely render nothing (backward-compatible)
     return null
@@ -235,6 +277,7 @@ export default function HeldSecretModel({
         {itemId === 'secret_baby_elephant' && <HeldElephantVisual isBaby />}
         {itemId === 'secret_snowman' && <HeldSnowmanVisual />}
         {itemId === 'secret_xmas_tree' && <HeldXmasTreeVisual />}
+        {itemId === 'secret_phra_phirun' && <HeldPhraPhirunVisual />}
       </group>
     </group>
   )
