@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { Clock, Coins, Fish, HandHeart, User, X } from 'lucide-react'
 import {
   HAND_HOLD_INTERACT_RANGE,
+  SELF_PROFILE_ID,
   acceptHandHoldRequest,
   getIncomingHandHoldRequest,
+  getLiveOnlineSeconds,
   getSelectedProfileId,
   isLocalOccupied,
   isWithinInteractRange,
@@ -18,6 +20,7 @@ import {
   subscribeSelectedProfile,
   type IncomingHandHoldRequest,
 } from '../hooks/usePlayerSync'
+import { economyState } from '../hooks/useGameEconomy'
 import { useAppSettings } from '../hooks/useAppSettings'
 
 function formatOnlineLabel(seconds?: number): string {
@@ -60,15 +63,31 @@ export function PlayerProfileModal() {
   }, [targetId])
 
   if (!targetId || isPhotoMode) return null
-  const peer = remotePlayersMap.get(targetId)
+  const isSelf = targetId === SELF_PROFILE_ID
+  const peer = isSelf
+    ? {
+        name: localPlayerState.name || 'ผู้เล่น',
+        bio: localPlayerState.bio ?? '',
+        money: economyState.money,
+        onlineSeconds: getLiveOnlineSeconds(),
+        fishCount: economyState.fishCount,
+        isOwner: Boolean(localPlayerState.isOwner),
+        x: localPlayerState.x,
+        z: localPlayerState.z,
+        holdingWithId: localPlayerState.holdingWithId ?? null,
+        occupiedSlotId: localPlayerState.occupiedSlotId ?? null,
+        currentSeatId: localPlayerState.currentSeatId ?? null,
+        ridingId: localPlayerState.ridingId ?? null,
+      }
+    : remotePlayersMap.get(targetId)
   if (!peer) return null
 
-  const withinRange = isWithinInteractRange(peer.x, peer.z, HAND_HOLD_INTERACT_RANGE)
+  const withinRange = !isSelf && isWithinInteractRange(peer.x, peer.z, HAND_HOLD_INTERACT_RANGE)
   const selfBusy = isLocalOccupied() || Boolean(localPlayerState.holdingWithId)
   const peerBusy = Boolean(
     peer.holdingWithId || peer.occupiedSlotId || peer.currentSeatId || peer.ridingId,
   )
-  const canRequest = withinRange && !selfBusy && !peerBusy && !sentNotice
+  const canRequest = !isSelf && withinRange && !selfBusy && !peerBusy && !sentNotice
 
   let buttonText = '🤝 ขอจูงมือ'
   if (sentNotice) {
@@ -177,7 +196,13 @@ export function PlayerProfileModal() {
                 </span>
               </div>
               <div style={{ fontSize: 11, color: 'rgba(203, 213, 225, 0.72)' }}>
-                {peer.isOwner ? 'เจ้าของเกม' : 'โปรไฟล์เพื่อน'}
+                {isSelf
+                  ? peer.isOwner
+                    ? 'เจ้าของเกม (คุณ)'
+                    : 'โปรไฟล์ของคุณ'
+                  : peer.isOwner
+                    ? 'เจ้าของเกม'
+                    : 'โปรไฟล์เพื่อน'}
               </div>
             </div>
           </div>
@@ -287,38 +312,41 @@ export function PlayerProfileModal() {
           </div>
         </div>
 
-        {/* Hand-hold request button */}
-        <button
-          type="button"
-          disabled={!canRequest}
-          onClick={() => {
-            if (sendHandHoldRequest(targetId)) {
-              setSentNotice(true)
-            }
-          }}
-          style={{
-            height: 38,
-            padding: '0 14px',
-            borderRadius: 999,
-            border: canRequest
-              ? '1px solid rgba(244, 114, 182, 0.6)'
-              : '1px solid rgba(255, 255, 255, 0.12)',
-            background: canRequest
-              ? 'rgba(236, 72, 153, 0.36)'
-              : 'rgba(255, 255, 255, 0.08)',
-            color: canRequest ? '#fdf2f8' : 'rgba(203, 213, 225, 0.62)',
-            fontSize: 12.5,
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            cursor: canRequest ? 'pointer' : 'not-allowed',
-          }}
-        >
-          <HandHeart size={15} />
-          <span>{buttonText}</span>
-        </button>
+        {/* Hand-hold request button (hidden when viewing own profile) */}
+        {!isSelf && (
+          <button
+            type="button"
+            disabled={!canRequest}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (sendHandHoldRequest(targetId)) {
+                setSentNotice(true)
+              }
+            }}
+            style={{
+              height: 38,
+              padding: '0 14px',
+              borderRadius: 999,
+              border: canRequest
+                ? '1px solid rgba(244, 114, 182, 0.6)'
+                : '1px solid rgba(255, 255, 255, 0.12)',
+              background: canRequest
+                ? 'rgba(236, 72, 153, 0.36)'
+                : 'rgba(255, 255, 255, 0.08)',
+              color: canRequest ? '#fdf2f8' : 'rgba(203, 213, 225, 0.62)',
+              fontSize: 12.5,
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              cursor: canRequest ? 'pointer' : 'not-allowed',
+            }}
+          >
+            <HandHeart size={15} />
+            <span>{buttonText}</span>
+          </button>
+        )}
       </div>
     </div>
   )

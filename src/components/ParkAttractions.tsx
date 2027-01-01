@@ -32,6 +32,7 @@ interface PromptTarget {
 
 const CAROUSEL_POS: [number, number, number] = [0, 0, -24.5]
 const CAROUSEL_RADIUS = 1.85
+const CAROUSEL_SPIN_SPEED = 0.75
 const SWING_POS: [number, number, number] = [6.8, 0, -22.0]
 const SWING_OFFSETS_X = [-0.6, 0.6]
 const HORSE_COLORS = ['#fdfaf4', '#f7b2c4', '#fde08d', '#9ec5fe']
@@ -41,7 +42,12 @@ const MAT_SEATS: PromptTarget[] = [
   { id: 'mat-2', x: -6.8, y: 0.03, z: -26.4, rotY: 0, label: 'นั่งเสื่อ' },
 ]
 
-function getCarouselHorsePose(t: number, spin: number, index: number) {
+/** Shared wall-clock seconds so carousel & swings stay synchronized across all clients */
+export function getSyncedAttractionTime(): number {
+  return (Date.now() * 0.001) % 86400
+}
+
+export function getCarouselHorsePose(t: number, spin: number, index: number) {
   const ang = (index / 4) * Math.PI * 2
   const worldAng = ang - spin
   const x = CAROUSEL_POS[0] + Math.cos(worldAng) * CAROUSEL_RADIUS
@@ -50,7 +56,13 @@ function getCarouselHorsePose(t: number, spin: number, index: number) {
   return { x, y: horseY - 0.12, z, rotY: spin - ang, horseY }
 }
 
-function getSwingSeatPose(t: number, index: number) {
+export function getSyncedCarouselPose(index: number) {
+  const t = getSyncedAttractionTime()
+  const spin = t * CAROUSEL_SPIN_SPEED
+  return getCarouselHorsePose(t, spin, index)
+}
+
+export function getSwingSeatPose(t: number, index: number) {
   const phase = index === 0 ? 0 : 1.8
   const amp = index === 0 ? 0.22 : 0.18
   const angle = Math.sin(t * 1.45 + phase) * amp
@@ -59,6 +71,10 @@ function getSwingSeatPose(t: number, index: number) {
   const dz = -1.9 * Math.sin(angle)
   const seatY = 2.5 + dy
   return { x, y: seatY - 0.3, z: SWING_POS[2] + dz, rotY: 0, angle }
+}
+
+export function getSyncedSwingPose(index: number) {
+  return getSwingSeatPose(getSyncedAttractionTime(), index)
 }
 
 export default function ParkAttractions() {
@@ -134,12 +150,11 @@ export default function ParkAttractions() {
     })
   }
 
-  useFrame((state, delta) => {
-    const dt = Math.min(delta, 0.05)
-    const t = state.clock.elapsedTime
+  useFrame(() => {
+    const t = getSyncedAttractionTime()
+    const spin = t * CAROUSEL_SPIN_SPEED
     elapsedRef.current = t
-    spinAngleRef.current += dt * 0.75
-    const spin = spinAngleRef.current
+    spinAngleRef.current = spin
 
     if (spinRef.current) {
       spinRef.current.rotation.y = spin

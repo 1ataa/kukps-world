@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useAppSettings, type TimeOfDay } from '../hooks/useAppSettings'
@@ -121,6 +121,12 @@ function AuroraRibbons({ opacity }: { opacity: number }) {
     [uniforms],
   )
 
+  useEffect(() => {
+    return () => {
+      mat.dispose()
+    }
+  }, [mat])
+
   useFrame((state) => {
     uniforms.uTime.value = state.clock.elapsedTime
     uniforms.uOpacity.value = THREE.MathUtils.lerp(uniforms.uOpacity.value, opacity, 0.04)
@@ -161,9 +167,14 @@ function NightStars({ visible }: { visible: boolean }) {
     return g
   }, [])
 
+  useEffect(() => {
+    return () => {
+      geo.dispose()
+    }
+  }, [geo])
+
   useFrame((state) => {
     if (pointsRef.current) {
-      pointsRef.current.rotation.y = state.clock.elapsedTime * 0.008
     }
   })
 

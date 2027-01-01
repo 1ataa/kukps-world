@@ -40,12 +40,18 @@ import {
   type AvatarConfig,
 } from '../hooks/usePlayerSync'
 import {
+  DEFAULT_ROD_COLOR,
+  FISH_COUNT_STORAGE_KEY,
   INVENTORY_MAX_SLOTS,
   INVENTORY_STORAGE_KEY,
   MONEY_STORAGE_KEY,
+  ROD_COLOR_STORAGE_KEY,
   economyState,
   getCatchDef,
   getGiftDef,
+  readFishCount,
+  readRodColor,
+  sanitizeRodColor,
   type InventoryItem,
 } from '../hooks/useGameEconomy'
 import { copyTextWithFallback } from './InAppBrowserBanner'
@@ -64,6 +70,8 @@ interface TransferPayloadV1 {
     bio?: string
     onlineSeconds?: number
     playerName?: string
+    fishCount?: number
+    rodColor?: string
   }
 }
 
@@ -135,6 +143,8 @@ function readCurrentExportSnapshot(): {
   bio: string
   avatar: AvatarConfig
   inventory: InventoryItem[]
+  fishCount: number
+  rodColor: string
 } {
   let money = Math.max(0, Math.floor(Number(economyState.money) || 0))
   try {
@@ -186,7 +196,10 @@ function readCurrentExportSnapshot(): {
     // fallback to live economyState.inventory
   }
 
-  return { money, onlineSeconds, playerName, bio, avatar, inventory }
+  const fishCount = Math.max(0, Math.floor(Math.max(readFishCount(), Number(economyState.fishCount) || 0)))
+  const rodColor = sanitizeRodColor(readRodColor() || economyState.rodColor || DEFAULT_ROD_COLOR)
+
+  return { money, onlineSeconds, playerName, bio, avatar, inventory, fishCount, rodColor }
 }
 
 function packAvatarCompact(a: AvatarConfig): unknown[] {
@@ -273,6 +286,8 @@ export function buildTransferCode(): string {
       avatarConfig: snap.avatar as unknown as Record<string, unknown>,
       bio: snap.bio,
       onlineSeconds: snap.onlineSeconds,
+      fishCount: snap.fishCount,
+      rodColor: snap.rodColor,
       ...(snap.playerName ? { playerName: snap.playerName } : {}),
     },
   }
@@ -296,6 +311,8 @@ export async function buildTransferCodeAsync(): Promise<string> {
     snap.bio,
     packAvatarCompact(snap.avatar),
     invCompact,
+    snap.fishCount,
+    snap.rodColor,
   ]
   const rawBytes = new TextEncoder().encode(JSON.stringify(compactTuple))
   const compressed = await deflateRawBytes(rawBytes)
@@ -325,6 +342,8 @@ async function validateAndApplyTransferCode(
   let validBio: string | undefined
   let validOnlineSeconds: number | undefined
   let validPlayerName: string | undefined
+  let validFishCount: number | undefined
+  let validRodColor: string | undefined
 
   if (isV2) {
     let parsed: unknown
@@ -340,7 +359,17 @@ async function validateAndApplyTransferCode(
       return { ok: false, message: 'เวอร์ชันโค้ดไม่รองรับ' }
     }
 
-    const [, rawMoney, rawOnline, rawName, rawBio, rawAvatarArr, rawInvArr] = parsed
+    const [
+      ,
+      rawMoney,
+      rawOnline,
+      rawName,
+      rawBio,
+      rawAvatarArr,
+      rawInvArr,
+      rawFishCount,
+      rawRodColor,
+    ] = parsed
     if (typeof rawMoney !== 'number' || !Number.isFinite(rawMoney) || rawMoney < 0) {
       return { ok: false, message: 'ค่าเงินในโค้ดไม่ถูกต้อง' }
     }
@@ -382,6 +411,17 @@ async function validateAndApplyTransferCode(
         )
       }
       validInventory = rebuilt
+    }
+    // Optional trailing fields for backward-compatibility with older KUKPS2 codes
+    if (
+      typeof rawFishCount === 'number' &&
+      Number.isFinite(rawFishCount) &&
+      rawFishCount >= 0
+    ) {
+      validFishCount = Math.floor(rawFishCount)
+    }
+    if (typeof rawRodColor === 'string' && rawRodColor.trim()) {
+      validRodColor = sanitizeRodColor(rawRodColor)
     }
   } else {
     // Legacy KUKPS1 backward-compatible decoder
@@ -456,6 +496,22 @@ async function validateAndApplyTransferCode(
       const trimmed = d.playerName.trim().slice(0, 24)
       if (trimmed) validPlayerName = trimmed
     }
+    if (d.fishCount !== undefined) {
+      if (
+        typeof d.fishCount !== 'number' ||
+        !Number.isFinite(d.fishCount) ||
+        d.fishCount < 0
+      ) {
+        return { ok: false, message: 'ข้อมูลจำนวนการตกปลาไม่ถูกต้อง' }
+      }
+      validFishCount = Math.floor(d.fishCount)
+    }
+    if (d.rodColor !== undefined) {
+      if (typeof d.rodColor !== 'string') {
+        return { ok: false, message: 'ข้อมูลสีคันเบ็ดไม่ถูกต้อง' }
+      }
+      validRodColor = sanitizeRodColor(d.rodColor)
+    }
   }
 
   try {
@@ -476,6 +532,12 @@ async function validateAndApplyTransferCode(
     }
     if (validPlayerName !== undefined) {
       window.localStorage.setItem(PLAYER_NAME_KEY, validPlayerName)
+    }
+    if (validFishCount !== undefined) {
+      window.localStorage.setItem(FISH_COUNT_STORAGE_KEY, String(validFishCount))
+    }
+    if (validRodColor !== undefined) {
+      window.localStorage.setItem(ROD_COLOR_STORAGE_KEY, validRodColor)
     }
   } catch {
     return { ok: false, message: 'บันทึกข้อมูลลงเครื่องไม่สำเร็จ' }

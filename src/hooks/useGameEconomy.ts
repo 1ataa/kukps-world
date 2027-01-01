@@ -91,6 +91,26 @@ export const GIFT_CATALOG: GiftDef[] = [
     obtainableOnlyByCommand: true,
     isSpecial: true,
   },
+  {
+    id: 'secret_doraemon',
+    name: 'โดราเอมอน',
+    icon: '🔔',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
+  {
+    id: 'secret_chiikawa',
+    name: 'ชีกาวะ',
+    icon: '🤍',
+    price: 0,
+    description: 'ของขวัญพิเศษจากเจ้าของเกม',
+    shopHidden: true,
+    obtainableOnlyByCommand: true,
+    isSpecial: true,
+  },
 ]
 
 export const SHOP_GIFT_CATALOG: GiftDef[] = GIFT_CATALOG.filter(
@@ -125,7 +145,37 @@ export const ROD_STORAGE_KEY = 'kukps_has_rod'
 export const HOLD_ROD_STORAGE_KEY = 'kukps_hold_rod'
 export const HELD_ITEM_STORAGE_KEY = 'kukps_held_item'
 export const FISH_COUNT_STORAGE_KEY = 'kukps_fish_count'
+export const ROD_COLOR_STORAGE_KEY = 'kukps_rod_color'
+export const DEFAULT_ROD_COLOR = '#059669'
 export const DEFAULT_MONEY = 100
+
+export const ROD_COLOR_OPTIONS: Array<{ color: string; label: string }> = [
+  { color: '#059669', label: 'เขียวมรกต (เดิม)' },
+  { color: '#2563eb', label: 'น้ำเงิน' },
+  { color: '#dc2626', label: 'แดง' },
+  { color: '#f59e0b', label: 'เหลืองทอง' },
+  { color: '#ec4899', label: 'ชมพู' },
+  { color: '#7c3aed', label: 'ม่วง' },
+  { color: '#334155', label: 'เทาเข้ม' },
+  { color: '#f8fafc', label: 'ขาว' },
+]
+
+const VALID_ROD_COLORS = new Set(ROD_COLOR_OPTIONS.map((o) => o.color.toLowerCase()))
+
+export function sanitizeRodColor(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_ROD_COLOR
+  const normalized = raw.trim().toLowerCase()
+  if (VALID_ROD_COLORS.has(normalized)) return normalized
+  return /^#[0-9a-f]{6}$/.test(normalized) ? normalized : DEFAULT_ROD_COLOR
+}
+
+export function readRodColor(): string {
+  try {
+    return sanitizeRodColor(window.localStorage.getItem(ROD_COLOR_STORAGE_KEY))
+  } catch {
+    return DEFAULT_ROD_COLOR
+  }
+}
 
 export const RARITY_META: Record<FishRarity, { label: string; color: string; bg: string; border: string }> = {
   common: { label: 'ทั่วไป', color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' },
@@ -327,6 +377,7 @@ export interface EconomyState {
   inventory: InventoryItem[]
   hasFishingRod: boolean
   isHoldingRod: boolean
+  rodColor: string
   heldItemId: string | null
   inventoryOpen: boolean
   fishShopOpen: boolean
@@ -345,6 +396,7 @@ export const economyState: EconomyState = {
   inventory: initialInventory,
   hasFishingRod: readBool(ROD_STORAGE_KEY),
   isHoldingRod: initialHeldItem ? false : readBool(HOLD_ROD_STORAGE_KEY),
+  rodColor: readRodColor(),
   heldItemId: initialHeldItem,
   inventoryOpen: false,
   fishShopOpen: false,
@@ -382,6 +434,14 @@ export function pickupFishingRod() {
   writeStorage(ROD_STORAGE_KEY, 'true')
   writeStorage(HOLD_ROD_STORAGE_KEY, 'true')
   writeStorage(HELD_ITEM_STORAGE_KEY, '')
+  notify()
+}
+
+export function setRodColor(color: string) {
+  const safe = sanitizeRodColor(color)
+  if (economyState.rodColor === safe) return
+  economyState.rodColor = safe
+  writeStorage(ROD_COLOR_STORAGE_KEY, safe)
   notify()
 }
 

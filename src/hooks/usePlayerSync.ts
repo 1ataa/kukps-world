@@ -7,6 +7,8 @@ import {
   addSecretGiftToInventory,
   clearHeldItemOnly,
   economyState,
+  sanitizeRodColor,
+  setMoney,
   subscribeEconomy,
 } from './useGameEconomy'
 
@@ -181,6 +183,8 @@ export type SecretItemId =
   | 'secret_xmas_tree'
   | 'secret_giant_fish'
   | 'secret_phra_phirun'
+  | 'secret_doraemon'
+  | 'secret_chiikawa'
 
 const SECRET_ITEM_ALIAS_MAP: Record<string, SecretItemId> = {
   elephant: 'secret_elephant',
@@ -190,6 +194,8 @@ const SECRET_ITEM_ALIAS_MAP: Record<string, SecretItemId> = {
   'giant-fish': 'secret_giant_fish',
   'phra-phirun': 'secret_phra_phirun',
   phirun: 'secret_phra_phirun',
+  doraemon: 'secret_doraemon',
+  chiikawa: 'secret_chiikawa',
 }
 
 export function isSecretItemId(id: string | null | undefined): id is SecretItemId {
@@ -346,6 +352,7 @@ export interface LocalPlayerTransform {
   occupiedAt?: number | null
   isHoldingRod?: boolean
   isFishing?: boolean
+  rodColor?: string
   heldItemId?: string | null
   heldItemScale?: number
   showOffAt?: number | null
@@ -354,6 +361,8 @@ export interface LocalPlayerTransform {
   onlineSeconds?: number
   bio?: string
   isOwner?: boolean
+  isFlying?: boolean
+  flightGrantedByOwner?: boolean
   holdingWithId?: string | null
   holdingRole?: HoldingRole | null
 }
@@ -394,6 +403,7 @@ interface PositionPacket {
   occupiedAt?: number | null
   isHoldingRod?: boolean
   isFishing?: boolean
+  rodColor?: string
   heldItemId?: string | null
   heldItemScale?: number
   showOffAt?: number | null
@@ -402,6 +412,8 @@ interface PositionPacket {
   onlineSeconds?: number
   bio?: string
   isOwner?: boolean
+  isFlying?: boolean
+  flightGrantedByOwner?: boolean
   holdingWithId?: string | null
   holdingRole?: HoldingRole | null
 }
@@ -433,6 +445,13 @@ export interface HandHoldStopPacket {
   type: 'hand_hold_stop'
   fromId: string
   peerId: string
+}
+
+export interface FlightGrantPacket {
+  type: 'flight_grant'
+  toId: string
+  allowed: boolean
+  fromId?: string
 }
 
 export interface IncomingHandHoldRequest {
@@ -594,6 +613,8 @@ export const localPlayerState: LocalPlayerTransform = {
   onlineSeconds: onlineBaseSeconds,
   bio: loadLocalBio(),
   isOwner: loadInitialOwnerVerified(),
+  isFlying: false,
+  flightGrantedByOwner: false,
   holdingWithId: null,
   holdingRole: null,
 }
@@ -823,6 +844,7 @@ const giftGiveListeners = new Set<GiftGiveListener>()
 const handHoldListeners = new Set<Listener>()
 const profileSelectListeners = new Set<(id: string | null) => void>()
 
+export const SELF_PROFILE_ID = '__self__'
 let selectedProfileId: string | null = null
 let incomingHandHoldReq: IncomingHandHoldRequest | null = null
 let incomingHandHoldTimer: number | null = null
@@ -1143,6 +1165,169 @@ export function setLocalHeldItemId(itemId: string | null, scale?: number) {
   }
 }
 
+// Mutable vertical flight input for mobile/touch hold buttons (read in useFrame)
+export const virtualFlyInput = { y: 0 }
+
+export function setVirtualFlyInput(y: number) {
+  virtualFlyInput.y = Math.max(-1, Math.min(1, y))
+}
+
+export function canLocalFly(): boolean {
+  return Boolean(localPlayerState.isOwner || localPlayerState.flightGrantedByOwner)
+}
+
+export function setLocalFlying(enabled: boolean): boolean {
+  if (enabled && !canLocalFly()) return false
+  const next = Boolean(enabled)
+  if (Boolean(localPlayerState.isFlying) === next) return next
+  localPlayerState.isFlying = next
+  if (next) {
+    clearLocalOccupancy()
+    if (localPlayerState.holdingWithId) {
+      stopHandHolding(true)
+    }
+    if (localPlayerState.emote === 'sit' || localPlayerState.emote === 'sleep') {
+      localPlayerState.emote = 'idle'
+    }
+  } else {
+    virtualFlyInput.y = 0
+  }
+  notifyLocalUiListeners()
+  flushLocalStateNow()
+  return next
+}
+
+let sendFlightGrantFn: ((packet: FlightGrantPacket) => void) | null = null
+
+export function ownerSetPlayerFlight(
+  targetNameOrId: string,
+  allowed: boolean,
+): { ok: boolean; message: string } {
+  if (!localPlayerState.isOwner) {
+    return { ok: false, message: 'ต้องเป็นเจ้าของเกมเท่านั้น' }
+  }
+  const query = targetNameOrId.trim()
+  if (!query) {
+    return { ok: false, message: 'กรุณาใส่ชื่อผู้เล่นที่ต้องการ' }
+  }
+  const qLower = query.toLowerCase()
+  const peers = Array.from(remotePlayersMap.values())
+
+  // Priority: exact identity -> exact display name -> unique case-insensitive substring
+  let matched =
+    peers.find((p) => p.identity === query) ??
+    peers.find((p) => (p.name || '').trim().toLowerCase() === qLower)
+
+  if (!matched) {
+    const partials = peers.filter(
+      (p) =>
+        (p.name || '').trim().toLowerCase().includes(qLower) ||
+        p.identity.toLowerCase().includes(qLower),
+    )
+    if (partials.length === 1) {
+      matched = partials[0]
+    } else if (partials.length > 1) {
+      return {
+        ok: false,
+        message: `พบหลายชื่อที่ตรงกับ "${query}" กรุณาพิมพ์ชื่อให้ชัดเจนขึ้น`,
+      }
+    }
+  }
+
+  if (!matched) {
+    return { ok: false, message: `ไม่พบผู้เล่นชื่อ "${query}" ในห้องตอนนี้` }
+  }
+
+  if (!sendFlightGrantFn) {
+    return { ok: false, message: 'ยังไม่ได้เชื่อมต่อห้อง LiveKit' }
+  }
+
+  sendFlightGrantFn({
+    type: 'flight_grant',
+    toId: matched.identity,
+    allowed,
+    fromId: localPlayerIdentity || undefined,
+  })
+  // Optimistically mirror into local peer map so Owner UI updates immediately
+  matched.flightGrantedByOwner = allowed
+  if (!allowed) matched.isFlying = false
+  notifyRosterListeners()
+
+  const label = matched.name || matched.identity
+  return {
+    ok: true,
+    message: allowed
+      ? `มอบสิทธิ์บินให้ ${label} แล้ว`
+      : `ยกเลิกสิทธิ์บินของ ${label} แล้ว`,
+  }
+}
+
+export function ownerSpawnSecretItem(alias: string, scale = 1): { ok: boolean; message: string } {
+  if (!localPlayerState.isOwner) return { ok: false, message: 'ต้องเป็นเจ้าของเกมเท่านั้น' }
+  const key = alias.trim().toLowerCase()
+  const secretId = SECRET_ITEM_ALIAS_MAP[key]
+  if (!secretId) {
+    return {
+      ok: false,
+      message:
+        'ไม่พบโมเดลนี้ (ลอง: doraemon, chiikawa, elephant, baby-elephant, snowman, xmas-tree, giant-fish, phra-phirun, clear)',
+    }
+  }
+  const safeScale = Number.isFinite(scale) ? Math.min(1.8, Math.max(0.25, scale)) : 1
+  const res = addSecretGiftToInventory(secretId)
+  if (!res.ok) return res
+  setLocalHeldItemId(secretId, safeScale)
+  return {
+    ok: true,
+    message: `เสก ${key} (x${safeScale.toFixed(2)}) เข้าแท็บของขวัญและถือในมือแล้ว! กด G เพื่อยกโชว์`,
+  }
+}
+
+export function ownerClearHeldItem(): boolean {
+  if (!localPlayerState.isOwner) return false
+  if (isSecretItemId(localPlayerState.heldItemId)) {
+    clearHeldItemOnly()
+    setLocalHeldItemId(null)
+    return true
+  }
+  return false
+}
+
+export function ownerAddMoney(delta: number): number | null {
+  if (!localPlayerState.isOwner || !Number.isFinite(delta)) return null
+  const next = Math.max(0, Math.min(999_999_999, Math.floor(economyState.money + delta)))
+  setMoney(next)
+  flushLocalStateNow()
+  return next
+}
+
+export function ownerSetMoney(amount: number): number | null {
+  if (!localPlayerState.isOwner || !Number.isFinite(amount)) return null
+  const next = Math.max(0, Math.min(999_999_999, Math.floor(amount)))
+  setMoney(next)
+  flushLocalStateNow()
+  return next
+}
+
+export function ownerTurnOff() {
+  localPlayerState.isOwner = false
+  localPlayerState.isFlying = false
+  virtualFlyInput.y = 0
+  try {
+    window.localStorage.removeItem(OWNER_HASH_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+  if (isSecretItemId(localPlayerState.heldItemId)) {
+    clearHeldItemOnly()
+    localPlayerState.heldItemId = null
+    localPlayerState.heldItemScale = undefined
+    localPlayerState.showOffAt = null
+  }
+  notifyLocalUiListeners()
+  flushLocalStateNow()
+}
+
 export function pushLocalSystemChat(text: string) {
   const timestamp = Date.now()
   const id = `sys-${timestamp}-${Math.random().toString(36).slice(2, 6)}`
@@ -1167,20 +1352,7 @@ async function handleLocalSlashCommand(cleaned: string) {
   if (cmd === '/owner') {
     const arg = parts.slice(1).join(' ').trim()
     if (arg.toLowerCase() === 'off') {
-      localPlayerState.isOwner = false
-      try {
-        window.localStorage.removeItem(OWNER_HASH_STORAGE_KEY)
-      } catch {
-        // Ignore storage errors
-      }
-      if (isSecretItemId(localPlayerState.heldItemId)) {
-        clearHeldItemOnly()
-        localPlayerState.heldItemId = null
-        localPlayerState.heldItemScale = undefined
-        localPlayerState.showOffAt = null
-      }
-      notifyLocalUiListeners()
-      flushLocalStateNow()
+      ownerTurnOff()
       pushLocalSystemChat('ปิดโหมดเจ้าของเกมเรียบร้อย')
       return
     }
@@ -1198,7 +1370,7 @@ async function handleLocalSlashCommand(cleaned: string) {
       }
       notifyLocalUiListeners()
       flushLocalStateNow()
-      pushLocalSystemChat('ยืนยันตัวตนเจ้าของเกมสำเร็จ! พิมพ์ /help เพื่อดูคำสั่งลับ')
+      pushLocalSystemChat('ยืนยันตัวตนเจ้าของเกมสำเร็จ! กดปุ่มมงกุฎมุมขวาบนหรือพิมพ์ /help')
     } else {
       pushLocalSystemChat('รหัสยืนยันไม่ถูกต้อง')
     }
@@ -1210,15 +1382,81 @@ async function handleLocalSlashCommand(cleaned: string) {
 
   if (cmd === '/help') {
     pushLocalSystemChat(
-      'คำสั่งลับ: /spawn elephant|baby-elephant|snowman|xmas-tree|giant-fish|phra-phirun [0.25-1.8], /spawn clear, /clear, /owner off',
+      'คำสั่งลับ: /fly [on|off], /money <จำนวน> (หรือ /money set <จำนวน>), /spawn doraemon|chiikawa|elephant|baby-elephant|snowman|xmas-tree|giant-fish|phra-phirun [0.25-1.8], /clear, /owner off',
     )
     return
   }
 
+  if (cmd === '/fly') {
+    const arg1 = (parts[1] ?? '').trim()
+    const arg1Low = arg1.toLowerCase()
+    const restAfter1 = parts.slice(2).join(' ').trim()
+
+    // "/fly off <playerName>" revokes another player's flight
+    if ((arg1Low === 'off' || arg1Low === '0' || arg1Low === 'false') && restAfter1) {
+      const res = ownerSetPlayerFlight(restAfter1, false)
+      pushLocalSystemChat(res.message)
+      return
+    }
+    // "/fly on <playerName>" grants another player flight
+    if ((arg1Low === 'on' || arg1Low === '1' || arg1Low === 'true') && restAfter1) {
+      const res = ownerSetPlayerFlight(restAfter1, true)
+      pushLocalSystemChat(res.message)
+      return
+    }
+    // "/fly <playerName>" grants another player flight when arg1 isn't a boolean flag
+    if (arg1 && !['on', 'off', '1', '0', 'true', 'false'].includes(arg1Low)) {
+      const targetName = parts.slice(1).join(' ').trim()
+      const res = ownerSetPlayerFlight(targetName, true)
+      pushLocalSystemChat(res.message)
+      return
+    }
+
+    const next =
+      arg1Low === 'off' || arg1Low === '0' || arg1Low === 'false'
+        ? false
+        : arg1Low === 'on' || arg1Low === '1' || arg1Low === 'true'
+          ? true
+          : !Boolean(localPlayerState.isFlying)
+    setLocalFlying(next)
+    pushLocalSystemChat(
+      next
+        ? 'เปิดโหมดบินแล้ว! (Space ขึ้น / C หรือ Q ลง / Shift บินเร็ว)'
+        : 'ปิดโหมดบิน กำลังลงจอดพื้น',
+    )
+    return
+  }
+
+  if (cmd === '/money') {
+    const arg1 = (parts[1] ?? '').toLowerCase()
+    if (arg1 === 'set') {
+      const val = Number(parts[2])
+      if (!Number.isFinite(val) || val < 0) {
+        pushLocalSystemChat('ตัวอย่าง: /money set 5000')
+        return
+      }
+      const next = ownerSetMoney(val)
+      if (next !== null) {
+        pushLocalSystemChat(`ตั้งค่าเงินเป็น ${next.toLocaleString()} ฿ แล้ว`)
+      }
+      return
+    }
+    const delta = Number(parts[1])
+    if (!Number.isFinite(delta) || delta === 0) {
+      pushLocalSystemChat('ตัวอย่าง: /money 1000 หรือ /money set 5000')
+      return
+    }
+    const next = ownerAddMoney(delta)
+    if (next !== null) {
+      pushLocalSystemChat(
+        `${delta > 0 ? '+' : ''}${Math.floor(delta).toLocaleString()} ฿ (รวม ${next.toLocaleString()} ฿)`,
+      )
+    }
+    return
+  }
+
   if (cmd === '/clear') {
-    if (isSecretItemId(localPlayerState.heldItemId)) {
-      clearHeldItemOnly()
-      setLocalHeldItemId(null)
+    if (ownerClearHeldItem()) {
       pushLocalSystemChat('เก็บของเสกออกจากมือแล้ว (ยังอยู่ในกระเป๋าแท็บของขวัญ)')
     }
     return
@@ -1227,27 +1465,14 @@ async function handleLocalSlashCommand(cleaned: string) {
   if (cmd === '/spawn') {
     const sub = (parts[1] ?? '').toLowerCase()
     if (sub === 'clear') {
-      if (isSecretItemId(localPlayerState.heldItemId)) {
-        clearHeldItemOnly()
-        setLocalHeldItemId(null)
+      if (ownerClearHeldItem()) {
         pushLocalSystemChat('เก็บของเสกออกจากมือแล้ว (ยังอยู่ในกระเป๋าแท็บของขวัญ)')
       }
       return
     }
-    const secretId = SECRET_ITEM_ALIAS_MAP[sub]
-    if (!secretId) {
-      pushLocalSystemChat('ไม่พบโมเดลนี้ (ลอง: elephant, baby-elephant, snowman, xmas-tree, giant-fish, phra-phirun, clear)')
-      return
-    }
     const rawScale = parts[2] !== undefined ? Number(parts[2]) : 1
-    const safeScale = Number.isFinite(rawScale) ? Math.min(1.8, Math.max(0.25, rawScale)) : 1
-    const res = addSecretGiftToInventory(secretId)
-    if (!res.ok) {
-      pushLocalSystemChat(res.message)
-      return
-    }
-    setLocalHeldItemId(secretId, safeScale)
-    pushLocalSystemChat(`เสก ${sub} (x${safeScale.toFixed(2)}) เข้าแท็บของขวัญและถือในมือแล้ว! กด G เพื่อยกโชว์`)
+    const res = ownerSpawnSecretItem(sub, rawScale)
+    pushLocalSystemChat(res.message)
   }
 }
 
@@ -1394,15 +1619,19 @@ export function usePlayerSync() {
     let lastSentOccupiedAt: number | null = null
     let lastSentHoldingRod = false
     let lastSentFishing = false
+    let lastSentRodColor = economyState.rodColor
     let lastSentHeldItemId: string | null = null
     let lastSentHeldItemScale: number | undefined = undefined
     let lastSentShowOffAt: number | null = null
     let lastSentIsOwner = false
+    let lastSentIsFlying = false
+    let lastSentFlightGranted = false
     let lastSentAt = 0
 
-    // Keep local money & fishCount mirrored into localPlayerState without spamming packets
+    // Keep local money, fishCount & rodColor mirrored into localPlayerState without spamming packets
     localPlayerState.money = economyState.money
     localPlayerState.fishCount = economyState.fishCount
+    localPlayerState.rodColor = economyState.rodColor
     const unsubEconomy = subscribeEconomy(() => {
       if (
         localPlayerState.money !== economyState.money ||
@@ -1411,6 +1640,11 @@ export function usePlayerSync() {
         localPlayerState.money = economyState.money
         localPlayerState.fishCount = economyState.fishCount
         localProfileVersion += 1
+      }
+      if (localPlayerState.rodColor !== economyState.rodColor) {
+        localPlayerState.rodColor = economyState.rodColor
+        notifyLocalUiListeners()
+        flushLocalStateNow()
       }
       // If user equips a rod or switches away from a secret_* item, keep state in sync
       if (economyState.isHoldingRod && isSecretItemId(localPlayerState.heldItemId)) {
@@ -1485,6 +1719,12 @@ export function usePlayerSync() {
       room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
     }
 
+    sendFlightGrantFn = (packet) => {
+      if (room.state !== ConnectionState.Connected) return
+      const bytes = encoder.encode(JSON.stringify(packet))
+      room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {})
+    }
+
     const publishPosNow = (force = false) => {
       syncIdentity()
       if (room.state !== ConnectionState.Connected) return
@@ -1508,6 +1748,8 @@ export function usePlayerSync() {
       const occupiedAt = occupiedSlotId ? (localPlayerState.occupiedAt ?? now) : null
       const isHoldingRod = Boolean(localPlayerState.isHoldingRod)
       const isFishing = Boolean(localPlayerState.isFishing)
+      const rodColor = sanitizeRodColor(economyState.rodColor)
+      const rodColorChanged = rodColor !== lastSentRodColor
       const heldItemId = localPlayerState.heldItemId ?? null
       const heldItemScale = isSecretItemId(heldItemId)
         ? localPlayerState.heldItemScale ?? 1
@@ -1515,6 +1757,10 @@ export function usePlayerSync() {
       const showOffAt = localPlayerState.showOffAt ?? null
       const isOwner = Boolean(localPlayerState.isOwner)
       const ownerChanged = isOwner !== lastSentIsOwner
+      const flightGrantedByOwner = Boolean(localPlayerState.flightGrantedByOwner)
+      const flightGrantedChanged = flightGrantedByOwner !== lastSentFlightGranted
+      const isFlying = Boolean(localPlayerState.isFlying) && canLocalFly()
+      const flyingChanged = isFlying !== lastSentIsFlying
       const isFollowerLocked =
         Boolean(holdingWithId) && holdingRole === 'follower'
       const posMoved =
@@ -1530,6 +1776,8 @@ export function usePlayerSync() {
         onlineDue ||
         holdingChanged ||
         ownerChanged ||
+        flyingChanged ||
+        flightGrantedChanged ||
         posMoved ||
         localPlayerState.isMoving !== lastSentMoving ||
         localPlayerState.name !== lastSentName ||
@@ -1538,6 +1786,7 @@ export function usePlayerSync() {
         occupiedAt !== lastSentOccupiedAt ||
         isHoldingRod !== lastSentHoldingRod ||
         isFishing !== lastSentFishing ||
+        rodColorChanged ||
         heldItemId !== lastSentHeldItemId ||
         heldItemScale !== lastSentHeldItemScale ||
         showOffAt !== lastSentShowOffAt
@@ -1568,6 +1817,12 @@ export function usePlayerSync() {
             ? { onlineSeconds: getLiveOnlineSeconds() }
             : {}),
           ...(isOwner ? { isOwner: true } : ownerChanged ? { isOwner: false } : {}),
+          ...(isFlying ? { isFlying: true } : flyingChanged ? { isFlying: false } : {}),
+          ...(flightGrantedByOwner
+            ? { flightGrantedByOwner: true }
+            : flightGrantedChanged
+              ? { flightGrantedByOwner: false }
+              : {}),
           holdingWithId,
           holdingRole,
           currentSeatId: seatId,
@@ -1576,6 +1831,7 @@ export function usePlayerSync() {
           occupiedAt,
           isHoldingRod,
           isFishing,
+          rodColor,
           heldItemId,
           ...(heldItemScale !== undefined ? { heldItemScale } : {}),
           showOffAt,
@@ -1589,6 +1845,9 @@ export function usePlayerSync() {
               avatarChanged ||
               holdingChanged ||
               ownerChanged ||
+              flyingChanged ||
+              flightGrantedChanged ||
+              rodColorChanged ||
               includeProfile ||
               includeOnline,
           })
@@ -1618,10 +1877,13 @@ export function usePlayerSync() {
         lastSentOccupiedAt = occupiedAt
         lastSentHoldingRod = isHoldingRod
         lastSentFishing = isFishing
+        lastSentRodColor = rodColor
         lastSentHeldItemId = heldItemId
         lastSentHeldItemScale = heldItemScale
         lastSentShowOffAt = showOffAt
         lastSentIsOwner = isOwner
+        lastSentIsFlying = isFlying
+        lastSentFlightGranted = flightGrantedByOwner
         lastSentAt = now
       }
     }
@@ -1726,6 +1988,31 @@ export function usePlayerSync() {
               stopHandHolding(false)
             }
           }
+          return
+        }
+
+        if (
+          raw.type === 'flight_grant' &&
+          typeof raw.toId === 'string' &&
+          typeof raw.allowed === 'boolean'
+        ) {
+          // Only accept flight_grant packets sent by a verified Owner peer
+          const senderPeer = remotePlayersMap.get(identity)
+          if (!senderPeer?.isOwner) return
+          if (raw.toId !== room.localParticipant.identity) return
+          const allowed = Boolean(raw.allowed)
+          localPlayerState.flightGrantedByOwner = allowed
+          if (allowed) {
+            setLocalFlying(true)
+            pushLocalSystemChat(
+              'เจ้าของเกมมอบสิทธิ์บินให้คุณแล้ว! (Space ขึ้น / C หรือ Q ลง / Shift บินเร็ว)',
+            )
+          } else {
+            setLocalFlying(false)
+            pushLocalSystemChat('เจ้าของเกมยกเลิกสิทธิ์บินของคุณแล้ว')
+          }
+          notifyLocalUiListeners()
+          flushLocalStateNow()
           return
         }
 
@@ -1850,6 +2137,10 @@ export function usePlayerSync() {
           typeof raw.occupiedAt === 'number' ? raw.occupiedAt : null
         const isHoldingRod = typeof raw.isHoldingRod === 'boolean' ? raw.isHoldingRod : false
         const isFishing = typeof raw.isFishing === 'boolean' ? raw.isFishing : false
+        const rodColor =
+          typeof raw.rodColor === 'string' && raw.rodColor.trim()
+            ? sanitizeRodColor(raw.rodColor)
+            : existing?.rodColor
         const heldItemId = typeof raw.heldItemId === 'string' ? raw.heldItemId : null
         const heldItemScale =
           typeof raw.heldItemScale === 'number' && Number.isFinite(raw.heldItemScale)
@@ -1858,6 +2149,12 @@ export function usePlayerSync() {
         const showOffAt = typeof raw.showOffAt === 'number' ? raw.showOffAt : null
         const isOwner =
           typeof raw.isOwner === 'boolean' ? raw.isOwner : Boolean(existing?.isOwner)
+        const isFlying =
+          typeof raw.isFlying === 'boolean' ? raw.isFlying : Boolean(existing?.isFlying)
+        const flightGrantedByOwner =
+          typeof raw.flightGrantedByOwner === 'boolean'
+            ? raw.flightGrantedByOwner
+            : Boolean(existing?.flightGrantedByOwner)
         const money =
           typeof raw.money === 'number' && Number.isFinite(raw.money)
             ? Math.max(0, Math.floor(raw.money))
@@ -1924,6 +2221,7 @@ export function usePlayerSync() {
           occupiedAt,
           isHoldingRod,
           isFishing,
+          rodColor,
           heldItemId,
           heldItemScale,
           showOffAt,
@@ -1932,6 +2230,8 @@ export function usePlayerSync() {
           onlineSeconds,
           bio,
           isOwner,
+          isFlying,
+          flightGrantedByOwner,
           holdingWithId,
           holdingRole,
           lastSeen: nowRecv,
@@ -2072,6 +2372,7 @@ export function usePlayerSync() {
       sendBoardGameFn = null
       sendGiftGiveFn = null
       sendHandHoldFn = null
+      sendFlightGrantFn = null
       flushPosNowFn = null
       getLiveIdentityFn = null
       unsubSettings()

@@ -6,5 +6,8 @@
 - Make minimal, targeted diffs; never rewrite an entire file when only a small part changes.
 - After adding, removing, or significantly modifying files, update `PROJECT_MAP.md` to stay accurate.
 - Keep components modular inside `src/components/` instead of bloating `src/App.tsx`.
-- For 3D performance: avoid `setState` inside `useFrame`, use low-poly geometries, keep `dpr={[1, 1.5]}`.
+- For 3D performance: avoid `setState` inside `useFrame`, never use `useFrame` priority > 0, avoid `backdrop-blur` on 3D `<Html>`, use low-poly shared geometries, keep `dpr={[1, 1.5]}`, and `.dispose()` custom `CanvasTexture`/materials on unmount.
+- iOS/iPadOS Safari Canvas 2D & audio: never use `ctx.scale(dpr)` or 4-arg `fillText(..., maxWidth)` with Thai fonts (use 3-arg `fillText`, `direction='ltr'`, manual left-aligned coords, `textBaseline='alphabetic'`); keep `font-size >= 16px` (`text-base`) on all `<input>`/`<textarea>`; never break `webAudioMix: true` (LiveKit) or Web Audio `GainNode` streaming (`lofi.mp3`).
+- Compatibility & security: keep all new LiveKit DataChannel fields optional (`?`), never alter existing `localStorage` schemas/keys, never include `kukps_owner_verified_hash` in transfer codes, and keep all `/` chat commands intercepted locally before broadcast.
+- Always run `npx tsc --noEmit` after edits and keep `e.stopPropagation()` on clickable 3D meshes/HUD controls.
 - Answer briefly. No long explanations unless asked.

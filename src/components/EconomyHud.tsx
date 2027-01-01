@@ -3,6 +3,7 @@ import { Backpack, Coins, Fish, ShoppingBag, Sparkles, Trash2, X } from 'lucide-
 import {
   INVENTORY_MAX_SLOTS,
   RARITY_META,
+  ROD_COLOR_OPTIONS,
   clearLastCatch,
   deleteInventoryItem,
   economyState,
@@ -12,6 +13,7 @@ import {
   sellInventoryItem,
   setFishShopOpen,
   setInventoryOpen,
+  setRodColor,
   subscribeEconomy,
   toggleHoldItem,
   toggleHoldRod,
@@ -292,13 +294,16 @@ export function InventoryModal() {
   const eco = useEconomySnapshot()
   const [activeTab, setActiveTab] = useState<InventoryTab>('fish')
   const [deleteMode, setDeleteMode] = useState(false)
+  const [rodSelected, setRodSelected] = useState(false)
 
   useEffect(() => {
     if (eco.inventoryOpen) {
       setActiveTab('fish')
       setDeleteMode(false)
+      setRodSelected(false)
     } else {
       setDeleteMode(false)
+      setRodSelected(false)
     }
   }, [eco.inventoryOpen])
 
@@ -624,51 +629,140 @@ export function InventoryModal() {
 
         {activeTab === 'tools' && (
           <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (eco.hasFishingRod) setRodSelected((prev) => !prev)
+            }}
             style={{
               padding: '10px 12px',
               borderRadius: 14,
               background: eco.hasFishingRod ? '#ecfdf5' : '#f8fafc',
               border: `1.5px solid ${eco.hasFishingRod ? '#6ee7b7' : '#e2e8f0'}`,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
+              flexDirection: 'column',
+              gap: 10,
+              cursor: eco.hasFishingRod ? 'pointer' : 'default',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 22 }}>🎣</span>
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#065f46' }}>เบ็ดตกปลา</div>
-                <div style={{ fontSize: 11, color: '#6b7280' }}>
-                  {eco.hasFishingRod
-                    ? eco.isHoldingRod
-                      ? 'กำลังถืออยู่ (กด F ข้างบ่อเพื่อตกปลา)'
-                      : 'เก็บอยู่ในกระเป๋า'
-                    : 'ไปหยิบฟรีได้ที่จุดตกปลาริมสระ'}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 22 }}>🎣</span>
+                <div>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: '#065f46',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <span>เบ็ดตกปลา</span>
+                    {eco.hasFishingRod && (
+                      <span
+                        title="สีคันเบ็ดปัจจุบัน"
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: eco.rodColor,
+                          border: '1px solid rgba(15, 23, 42, 0.25)',
+                          display: 'inline-block',
+                        }}
+                      />
+                    )}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#6b7280' }}>
+                    {eco.hasFishingRod
+                      ? eco.isHoldingRod
+                        ? 'กำลังถืออยู่ • แตะการ์ดเพื่อเปลี่ยนสีคันเบ็ด'
+                        : 'เก็บอยู่ในกระเป๋า • แตะการ์ดเพื่อเปลี่ยนสีคันเบ็ด'
+                      : 'ไปหยิบฟรีได้ที่จุดตกปลาริมสระ'}
+                  </div>
                 </div>
               </div>
+              {eco.hasFishingRod && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggleHoldRod()
+                  }}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 999,
+                    border: '1px solid #059669',
+                    background: eco.isHoldingRod ? '#059669' : '#ffffff',
+                    color: eco.isHoldingRod ? '#ffffff' : '#059669',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {eco.isHoldingRod ? 'เก็บเบ็ด' : 'ถือเบ็ด'}
+                </button>
+              )}
             </div>
-            {eco.hasFishingRod && (
-              <button
-                type="button"
+
+            {eco.hasFishingRod && rodSelected && (
+              <div
                 onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggleHoldRod()
-                }}
+                onClick={(e) => e.stopPropagation()}
                 style={{
-                  padding: '5px 12px',
-                  borderRadius: 999,
-                  border: '1px solid #059669',
-                  background: eco.isHoldingRod ? '#059669' : '#ffffff',
-                  color: eco.isHoldingRod ? '#ffffff' : '#059669',
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
+                  paddingTop: 8,
+                  borderTop: '1px solid rgba(5, 150, 105, 0.2)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
                 }}
               >
-                {eco.isHoldingRod ? 'เก็บเบ็ด' : 'ถือเบ็ด'}
-              </button>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#065f46' }}>
+                  เลือกสีคันเบ็ด
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {ROD_COLOR_OPTIONS.map((opt) => {
+                    const active = eco.rodColor.toLowerCase() === opt.color.toLowerCase()
+                    return (
+                      <button
+                        key={opt.color}
+                        type="button"
+                        aria-label={`เปลี่ยนสีคันเบ็ดเป็น ${opt.label}`}
+                        title={opt.label}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setRodColor(opt.color)
+                        }}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: '50%',
+                          background: opt.color,
+                          border: active
+                            ? '2.5px solid #0f172a'
+                            : '1.5px solid rgba(15, 23, 42, 0.2)',
+                          boxShadow: active
+                            ? '0 0 0 2px #ffffff, 0 0 0 4px #059669'
+                            : 'none',
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      />
+                    )
+                  })}
+                </div>
+              </div>
             )}
           </div>
         )}

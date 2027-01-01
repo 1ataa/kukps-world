@@ -12,6 +12,12 @@ import PlayerNameSprite from './components/PlayerNameSprite'
 import WardrobeModal from './components/WardrobeModal'
 import ParkAttractions from './components/ParkAttractions'
 import { BoardGameModal, BoardGamesScene } from './components/BoardGames'
+import { ChatBoardModal, ChatBoardScene } from './components/ChatBoard'
+import {
+  FlightControlsHud,
+  OwnerCommandButton,
+  OwnerCommandModal,
+} from './components/OwnerCommandHud'
 import { NoticeBoardModal, NoticeBoardsScene } from './components/NoticeBoards'
 import ParkElephants from './components/ParkElephants'
 import {
@@ -29,7 +35,7 @@ import {
   InventoryModal,
   MoneyBadge,
 } from './components/EconomyHud'
-import { isFishItemId } from './hooks/useGameEconomy'
+import { economyState, isFishItemId, subscribeEconomy } from './hooks/useGameEconomy'
 import ChristmasCabinZone, { isBlockedByChristmasZone } from './components/ChristmasCabinZone'
 import ChristmasLeaderboards from './components/ChristmasLeaderboards'
 import { HandHoldHud, PlayerProfileModal } from './components/PlayerSocialHud'
@@ -50,8 +56,10 @@ import InAppBrowserBanner from './components/InAppBrowserBanner'
 import PwaInstallModal from './components/PwaInstallModal'
 import { useAppSettings } from './hooks/useAppSettings'
 import {
+  SELF_PROFILE_ID,
   SHOW_OFF_DURATION_MS,
   activeBobberTarget,
+  canLocalFly,
   clearLocalOccupancy,
   getHandHoldFollowerPos,
   getLocalIdentity,
@@ -63,11 +71,13 @@ import {
   remotePlayersMap,
   setLocalEmote,
   setPendingSeatTarget,
+  setSelectedProfileId,
   smoothedPlayerTransforms,
   subscribeLocalUi,
   subscribeOccupancyNotice,
   updateLocalPlayerState,
   setVirtualMoveInput,
+  virtualFlyInput,
   virtualMoveInput,
   wardrobeOpen,
   type AvatarConfig,
@@ -180,6 +190,7 @@ function SkyClouds() {
 }
 
 function GroundAndHills() {
+  const patchesRef = useRef<THREE.InstancedMesh>(null)
   const patches = useMemo(() => {
     const rand = seededRandom(101)
     const items: Array<{
@@ -208,6 +219,24 @@ function GroundAndHills() {
     return items
   }, [])
 
+  useEffect(() => {
+    const mesh = patchesRef.current
+    if (!mesh) return
+    const dummy = new THREE.Object3D()
+    const color = new THREE.Color()
+    patches.forEach((p, idx) => {
+      dummy.position.set(p.x, -0.005, p.z)
+      dummy.rotation.set(-Math.PI / 2, 0, p.rot)
+      dummy.scale.set(p.rx, p.rz, 1)
+      dummy.updateMatrix()
+      mesh.setMatrixAt(idx, dummy.matrix)
+      color.set(p.color)
+      mesh.setColorAt(idx, color)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  }, [patches])
+
   const hills = useMemo<Array<{ pos: [number, number, number]; scale: [number, number, number]; color: string }>>(
     () => [
       { pos: [-56, -2.5, -52], scale: [26, 12, 20], color: '#97cb86' },
@@ -229,19 +258,11 @@ function GroundAndHills() {
         <meshStandardMaterial color="#a1d488" roughness={0.95} />
       </mesh>
 
-      {/* Soft grass color patches */}
-      {patches.map((p, idx) => (
-        <mesh
-          key={idx}
-          position={[p.x, -0.005, p.z]}
-          rotation={[-Math.PI / 2, 0, p.rot]}
-          scale={[p.rx, p.rz, 1]}
-          receiveShadow
-        >
-          <circleGeometry args={[1, 7]} />
-          <meshStandardMaterial color={p.color} roughness={0.96} />
-        </mesh>
-      ))}
+      {/* Soft grass color patches (single InstancedMesh) */}
+      <instancedMesh ref={patchesRef} args={[undefined, undefined, patches.length]} receiveShadow>
+        <circleGeometry args={[1, 7]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.96} />
+      </instancedMesh>
 
       {/* Gentle distant low-poly hills */}
       {hills.map((h, idx) => (
@@ -476,6 +497,7 @@ function PhraPhirunPond() {
 }
 
 function NaturalDirtPaths() {
+  const stonesRef = useRef<THREE.InstancedMesh>(null)
   const dirtStones = useMemo(() => {
     const rand = seededRandom(404)
     const items: Array<{ x: number; z: number; rx: number; rz: number; rot: number; color: string }> = []
@@ -502,6 +524,24 @@ function NaturalDirtPaths() {
     return items
   }, [])
 
+  useEffect(() => {
+    const mesh = stonesRef.current
+    if (!mesh) return
+    const dummy = new THREE.Object3D()
+    const color = new THREE.Color()
+    dirtStones.forEach((p, idx) => {
+      dummy.position.set(p.x, 0.005, p.z)
+      dummy.rotation.set(-Math.PI / 2, 0, p.rot)
+      dummy.scale.set(p.rx, p.rz, 1)
+      dummy.updateMatrix()
+      mesh.setMatrixAt(idx, dummy.matrix)
+      color.set(p.color)
+      mesh.setColorAt(idx, color)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  }, [dirtStones])
+
   return (
     <group>
       {/* Subtle grass-blended dirt trails replacing former roads */}
@@ -514,71 +554,54 @@ function NaturalDirtPaths() {
         <meshStandardMaterial color="#cfe0b0" roughness={0.98} />
       </mesh>
 
-      {dirtStones.map((p, idx) => (
-        <mesh
-          key={idx}
-          position={[p.x, 0.005, p.z]}
-          rotation={[-Math.PI / 2, 0, p.rot]}
-          scale={[p.rx, p.rz, 1]}
-          receiveShadow
-        >
-          <circleGeometry args={[1, 7]} />
-          <meshStandardMaterial color={p.color} roughness={0.96} />
-        </mesh>
-      ))}
+      <instancedMesh ref={stonesRef} args={[undefined, undefined, dirtStones.length]} receiveShadow>
+        <circleGeometry args={[1, 7]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.96} />
+      </instancedMesh>
     </group>
   )
 }
 
+// Shared geometries & materials for PinkTrumpetTree (~28 trees reusing 8 geos + 6 mats)
+const TRUMPET_TRUNK_GEO = new THREE.CylinderGeometry(0.22, 0.36, 3.0, 6)
+const TRUMPET_BRANCH_R_GEO = new THREE.CylinderGeometry(0.1, 0.16, 1.25, 5)
+const TRUMPET_BRANCH_L_GEO = new THREE.CylinderGeometry(0.09, 0.15, 1.15, 5)
+const TRUMPET_CANOPY_MAIN_GEO = new THREE.IcosahedronGeometry(1.95, 1)
+const TRUMPET_CANOPY_R_GEO = new THREE.DodecahedronGeometry(1.35, 0)
+const TRUMPET_CANOPY_L_GEO = new THREE.DodecahedronGeometry(1.3, 0)
+const TRUMPET_CANOPY_TOP_GEO = new THREE.IcosahedronGeometry(1.18, 0)
+const TRUMPET_CANOPY_FRONT_GEO = new THREE.DodecahedronGeometry(1.05, 0)
+const TRUMPET_TRUNK_MAT = new THREE.MeshStandardMaterial({ color: '#8f6c53', roughness: 0.92, flatShading: true })
+const TRUMPET_PINK_MATS = PINK_PALETTE.map(
+  (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.86, flatShading: true }),
+)
+
 function PinkTrumpetTree({ position, scale, rotation, colorOffset }: TreeData) {
-  const c1 = PINK_PALETTE[colorOffset % PINK_PALETTE.length]
-  const c2 = PINK_PALETTE[(colorOffset + 1) % PINK_PALETTE.length]
-  const c3 = PINK_PALETTE[(colorOffset + 2) % PINK_PALETTE.length]
-  const c4 = PINK_PALETTE[(colorOffset + 3) % PINK_PALETTE.length]
+  const m1 = TRUMPET_PINK_MATS[colorOffset % TRUMPET_PINK_MATS.length]
+  const m2 = TRUMPET_PINK_MATS[(colorOffset + 1) % TRUMPET_PINK_MATS.length]
+  const m3 = TRUMPET_PINK_MATS[(colorOffset + 2) % TRUMPET_PINK_MATS.length]
+  const m4 = TRUMPET_PINK_MATS[(colorOffset + 3) % TRUMPET_PINK_MATS.length]
 
   return (
     <group position={position} rotation={[0, rotation, 0]} scale={scale}>
       {/* Tapered low-poly trunk */}
-      <mesh position={[0, 1.5, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.22, 0.36, 3.0, 6]} />
-        <meshStandardMaterial color="#8f6c53" roughness={0.92} flatShading />
-      </mesh>
-      {/* Subtle side branch */}
-      <mesh position={[0.42, 2.5, 0.12]} rotation={[0, 0, -0.58]} castShadow>
-        <cylinderGeometry args={[0.1, 0.16, 1.25, 5]} />
-        <meshStandardMaterial color="#8f6c53" roughness={0.92} flatShading />
-      </mesh>
-      <mesh position={[-0.38, 2.6, -0.18]} rotation={[0.2, 0, 0.52]} castShadow>
-        <cylinderGeometry args={[0.09, 0.15, 1.15, 5]} />
-        <meshStandardMaterial color="#8f6c53" roughness={0.92} flatShading />
-      </mesh>
+      <mesh position={[0, 1.5, 0]} geometry={TRUMPET_TRUNK_GEO} material={TRUMPET_TRUNK_MAT} castShadow receiveShadow />
+      {/* Subtle side branches (no extra shadow draw needed under canopy) */}
+      <mesh position={[0.42, 2.5, 0.12]} rotation={[0, 0, -0.58]} geometry={TRUMPET_BRANCH_R_GEO} material={TRUMPET_TRUNK_MAT} />
+      <mesh position={[-0.38, 2.6, -0.18]} rotation={[0.2, 0, 0.52]} geometry={TRUMPET_BRANCH_L_GEO} material={TRUMPET_TRUNK_MAT} />
 
       {/* Lush pastel pink blossom canopy */}
-      <mesh position={[0, 3.9, 0]} castShadow receiveShadow>
-        <icosahedronGeometry args={[1.95, 1]} />
-        <meshStandardMaterial color={c1} roughness={0.86} flatShading />
-      </mesh>
-      <mesh position={[1.25, 3.45, 0.35]} castShadow receiveShadow>
-        <dodecahedronGeometry args={[1.35, 0]} />
-        <meshStandardMaterial color={c2} roughness={0.86} flatShading />
-      </mesh>
-      <mesh position={[-1.18, 3.55, -0.3]} castShadow receiveShadow>
-        <dodecahedronGeometry args={[1.3, 0]} />
-        <meshStandardMaterial color={c3} roughness={0.86} flatShading />
-      </mesh>
-      <mesh position={[0.2, 4.7, -0.35]} castShadow receiveShadow>
-        <icosahedronGeometry args={[1.18, 0]} />
-        <meshStandardMaterial color={c4} roughness={0.86} flatShading />
-      </mesh>
-      <mesh position={[-0.25, 3.4, 1.1]} castShadow receiveShadow>
-        <dodecahedronGeometry args={[1.05, 0]} />
-        <meshStandardMaterial color={c2} roughness={0.86} flatShading />
-      </mesh>
+      <mesh position={[0, 3.9, 0]} geometry={TRUMPET_CANOPY_MAIN_GEO} material={m1} castShadow receiveShadow />
+      <mesh position={[1.25, 3.45, 0.35]} geometry={TRUMPET_CANOPY_R_GEO} material={m2} castShadow receiveShadow />
+      <mesh position={[-1.18, 3.55, -0.3]} geometry={TRUMPET_CANOPY_L_GEO} material={m3} castShadow receiveShadow />
+      <mesh position={[0.2, 4.7, -0.35]} geometry={TRUMPET_CANOPY_TOP_GEO} material={m4} receiveShadow />
+      <mesh position={[-0.25, 3.4, 1.1]} geometry={TRUMPET_CANOPY_FRONT_GEO} material={m2} receiveShadow />
     </group>
   )
 }
 
 function PinkTrumpetAvenue() {
+  const groundPetalsRef = useRef<THREE.InstancedMesh>(null)
   const trees = useMemo<TreeData[]>(() => {
     const rand = seededRandom(2026)
     const list: TreeData[] = []
@@ -642,18 +665,34 @@ function PinkTrumpetAvenue() {
     return items
   }, [])
 
+  useEffect(() => {
+    const mesh = groundPetalsRef.current
+    if (!mesh) return
+    const dummy = new THREE.Object3D()
+    const color = new THREE.Color()
+    groundPetals.forEach((p, idx) => {
+      dummy.position.set(p.pos[0], p.pos[1], p.pos[2])
+      dummy.rotation.set(-Math.PI / 2, 0, p.rot)
+      dummy.scale.setScalar(p.scale)
+      dummy.updateMatrix()
+      mesh.setMatrixAt(idx, dummy.matrix)
+      color.set(p.color)
+      mesh.setColorAt(idx, color)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  }, [groundPetals])
+
   return (
     <group>
       {trees.map((tree, idx) => (
         <PinkTrumpetTree key={idx} {...tree} />
       ))}
 
-      {groundPetals.map((p, idx) => (
-        <mesh key={idx} position={p.pos} rotation={[-Math.PI / 2, 0, p.rot]} scale={p.scale}>
-          <circleGeometry args={[1, 5]} />
-          <meshStandardMaterial color={p.color} roughness={0.9} />
-        </mesh>
-      ))}
+      <instancedMesh ref={groundPetalsRef} args={[undefined, undefined, groundPetals.length]}>
+        <circleGeometry args={[1, 5]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.9} />
+      </instancedMesh>
     </group>
   )
 }
@@ -783,6 +822,8 @@ function PlayerCharacter() {
   const [avatar, setAvatar] = useState<AvatarConfig>(() => localPlayerState.avatar)
   const [isHoldingRod, setIsHoldingRod] = useState(Boolean(localPlayerState.isHoldingRod))
   const [isFishing, setIsFishing] = useState(Boolean(localPlayerState.isFishing))
+  const [rodColor, setRodColor] = useState<string>(() => economyState.rodColor)
+  const selfPointerDownRef = useRef<{ x: number; y: number } | null>(null)
   const [heldItemId, setHeldItemId] = useState<string | null>(localPlayerState.heldItemId ?? null)
   const [heldItemScale, setHeldItemScale] = useState<number | undefined>(
     localPlayerState.heldItemScale,
@@ -793,9 +834,15 @@ function PlayerCharacter() {
   const [holdingRoleState, setHoldingRoleState] = useState<HoldingRole | null>(
     localPlayerState.holdingRole ?? null,
   )
-  const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState('')
   const [htmlReady, setHtmlReady] = useState(false)
+
+  useEffect(() => {
+    setRodColor(economyState.rodColor)
+    return subscribeEconomy(() => {
+      setRodColor((prev) => (prev === economyState.rodColor ? prev : economyState.rodColor))
+    })
+  }, [])
 
   // Defer local <Html> portal mount slightly to avoid React 19 + drei initial mount race
   useEffect(() => {
@@ -805,6 +852,7 @@ function PlayerCharacter() {
 
   useEffect(() => {
     let timer: number | null = null
+    let showOffTimer: number | null = null
     const syncUi = () => {
       setPlayerName(localPlayerState.name)
       setAvatar(localPlayerState.avatar)
@@ -815,6 +863,28 @@ function PlayerCharacter() {
       setIsOwner(Boolean(localPlayerState.isOwner))
       setLocalEmoteState(localPlayerState.emote)
       setHoldingRoleState(localPlayerState.holdingRole ?? null)
+
+      const holdingTwoHand =
+        !localPlayerState.isHoldingRod &&
+        (isFishItemId(localPlayerState.heldItemId) || isSecretItemId(localPlayerState.heldItemId))
+      const showOffRemaining =
+        holdingTwoHand && localPlayerState.showOffAt
+          ? SHOW_OFF_DURATION_MS - (Date.now() - localPlayerState.showOffAt)
+          : 0
+      if (showOffTimer !== null) {
+        window.clearTimeout(showOffTimer)
+        showOffTimer = null
+      }
+      if (showOffRemaining > 0) {
+        setIsShowingOff(true)
+        showOffTimer = window.setTimeout(() => {
+          setIsShowingOff(false)
+          showOffTimer = null
+        }, showOffRemaining)
+      } else {
+        setIsShowingOff(false)
+      }
+
       const { chatText, chatTimestamp } = localPlayerState
       if (chatText && Date.now() - chatTimestamp < 5000) {
         setBubbleText(chatText)
@@ -824,7 +894,12 @@ function PlayerCharacter() {
       }
     }
     syncUi()
-    return subscribeLocalUi(syncUi)
+    const unsub = subscribeLocalUi(syncUi)
+    return () => {
+      unsub()
+      if (timer !== null) window.clearTimeout(timer)
+      if (showOffTimer !== null) window.clearTimeout(showOffTimer)
+    }
   }, [])
 
   // Start facing down the pink trumpet avenue with the pond on the left
@@ -858,7 +933,8 @@ function PlayerCharacter() {
         code === 'ArrowLeft' ||
         code === 'ArrowRight' ||
         code === 'ShiftLeft' ||
-        code === 'ShiftRight'
+        code === 'ShiftRight' ||
+        (code === 'Space' && Boolean(localPlayerState.isFlying && canLocalFly()))
       ) {
         e.preventDefault()
       }
@@ -1014,11 +1090,14 @@ function PlayerCharacter() {
     const keyMoveX = typing ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0)
     const moveZ = keyMoveZ !== 0 ? keyMoveZ : virtualMoveInput.z
     const moveX = keyMoveX !== 0 ? keyMoveX : virtualMoveInput.x
+    const isFlyingNow = Boolean(localPlayerState.isFlying && canLocalFly())
     const isFollowerHolding =
-      Boolean(localPlayerState.holdingWithId) && localPlayerState.holdingRole === 'follower'
+      !isFlyingNow &&
+      Boolean(localPlayerState.holdingWithId) &&
+      localPlayerState.holdingRole === 'follower'
     let isMoving = !isFollowerHolding && (moveX !== 0 || moveZ !== 0)
     const isRunning = Boolean(keys.ShiftLeft || keys.ShiftRight)
-    const speed = isRunning ? 10.5 : 6.4
+    const speed = isFlyingNow ? (isRunning ? 14.5 : 9.4) : isRunning ? 10.5 : 6.4
 
     if (pendingSeatTarget) {
       player.position.set(pendingSeatTarget.x, pendingSeatTarget.y, pendingSeatTarget.z)
@@ -1127,6 +1206,54 @@ function PlayerCharacter() {
           emoteTimeRef.current += dt
         }
       }
+    } else if (isFlyingNow) {
+      if (heldLeaderPoseRef.initialized) {
+        heldLeaderPoseRef.initialized = false
+        heldLeaderPoseRef.id = ''
+      }
+      clearLocalOccupancy()
+      if (localPlayerState.emote === 'sit' || localPlayerState.emote === 'sleep') {
+        setLocalEmote('idle')
+      }
+
+      const flyUp = (!typing && keys.Space ? 1 : 0) + (virtualFlyInput.y > 0 ? virtualFlyInput.y : 0)
+      const flyDown =
+        (!typing && (keys.KeyC || keys.KeyQ) ? 1 : 0) +
+        (virtualFlyInput.y < 0 ? -virtualFlyInput.y : 0)
+      const vertInput = THREE.MathUtils.clamp(flyUp - flyDown, -1, 1)
+      const vertSpeed = isRunning ? 10.5 : 7.2
+      if (vertInput !== 0) {
+        player.position.y = THREE.MathUtils.clamp(
+          player.position.y + vertInput * vertSpeed * dt,
+          0.45,
+          28,
+        )
+      } else if (player.position.y < 1.1) {
+        // Gentle takeoff hover when activating /fly on the ground
+        player.position.y = THREE.MathUtils.lerp(player.position.y, 1.35, Math.min(1, dt * 6))
+      }
+
+      if (isMoving) {
+        const yaw = camYawRef.current
+        const fwdX = -Math.sin(yaw)
+        const fwdZ = -Math.cos(yaw)
+        const rightX = Math.cos(yaw)
+        const rightZ = -Math.sin(yaw)
+        moveVec.set(rightX * moveX - fwdX * moveZ, 0, rightZ * moveX - fwdZ * moveZ).normalize()
+        player.position.x = THREE.MathUtils.clamp(
+          player.position.x + moveVec.x * speed * dt,
+          -WORLD_LIMIT_X,
+          WORLD_LIMIT_X,
+        )
+        player.position.z = THREE.MathUtils.clamp(
+          player.position.z + moveVec.z * speed * dt,
+          WORLD_LIMIT_Z_MIN,
+          WORLD_LIMIT_Z_MAX,
+        )
+        targetRotationY.current = Math.atan2(moveVec.x, moveVec.z)
+      }
+      walkPhaseRef.current = 0
+      emoteTimeRef.current += dt
     } else {
       if (heldLeaderPoseRef.initialized) {
         heldLeaderPoseRef.initialized = false
@@ -1214,7 +1341,16 @@ function PlayerCharacter() {
     let leftArmZ = 0
     let rightArmZ = 0
 
-    if (isMoving) {
+    if (isFlyingNow) {
+      bob = Math.sin(state.clock.elapsedTime * 3.4) * 0.1
+      bodyRotX = isMoving ? 0.18 : 0.04
+      leftLegX = 0.22
+      rightLegX = 0.34
+      leftArmX = -0.15
+      rightArmX = -0.15
+      leftArmZ = -0.45 + Math.sin(state.clock.elapsedTime * 3.4) * 0.08
+      rightArmZ = 0.45 - Math.sin(state.clock.elapsedTime * 3.4) * 0.08
+    } else if (isMoving) {
       const swing = Math.sin(walkPhaseRef.current) * 0.65
       bob = Math.abs(Math.sin(walkPhaseRef.current)) * 0.1
       leftLegX = swing
@@ -1298,10 +1434,6 @@ function PlayerCharacter() {
     const showingOffNow =
       holdingTwoHandNow &&
       Boolean(localPlayerState.showOffAt && Date.now() - localPlayerState.showOffAt < SHOW_OFF_DURATION_MS)
-    if (showingOffNow !== showOffActiveRef.current) {
-      showOffActiveRef.current = showingOffNow
-      setIsShowingOff(showingOffNow)
-    }
 
     if (showingOffNow) {
       leftArmX = -2.85
@@ -1385,6 +1517,26 @@ function PlayerCharacter() {
 
   return (
     <group ref={playerRef} position={[startPos.x, startPos.y, startPos.z]} rotation={[0, Math.PI, 0]}>
+      {/* Invisible click hitbox to tap own character and open status card (ignores orbit drags) */}
+      <mesh
+        position={[0, 1.05, 0]}
+        onPointerDown={(e) => {
+          if (e.button === 2 || isPhotoMode) return
+          selfPointerDownRef.current = { x: e.clientX, y: e.clientY }
+        }}
+        onClick={(e) => {
+          if (e.button === 2 || isPhotoMode) return
+          const start = selfPointerDownRef.current
+          selfPointerDownRef.current = null
+          if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return
+          e.stopPropagation()
+          setSelectedProfileId(SELF_PROFILE_ID)
+        }}
+      >
+        <boxGeometry args={[0.9, 2.05, 0.72]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
       <AvatarMesh
         avatar={avatar}
         bodyBounceRef={bodyBounceRef}
@@ -1394,6 +1546,7 @@ function PlayerCharacter() {
         rightArmRef={rightArmRef}
         isHoldingRod={isHoldingRod}
         isFishing={isFishing}
+        rodColor={rodColor}
         heldItemId={heldItemId}
         heldItemScale={heldItemScale}
         isShowingOff={isShowingOff}
@@ -1478,6 +1631,7 @@ function SceneContent() {
       <ParkAttractions />
       <BoardGamesScene />
       <NoticeBoardsScene />
+      <ChatBoardScene />
       <ParkElephants />
       <FishingRodStand />
       <FishShopStall />
@@ -1572,6 +1726,7 @@ export default function App() {
         <VoiceChat />
         {!isPhotoMode && (
           <>
+            <OwnerCommandButton />
             <InventoryButton />
             <WardrobeModal />
           </>
@@ -1588,11 +1743,14 @@ export default function App() {
           <OccupancyToast />
           <BoardGameModal />
           <NoticeBoardModal />
+          <ChatBoardModal />
           <InventoryModal />
           <FishShopModal />
           <GiftShopModal />
           <PlayerProfileModal />
           <HandHoldHud />
+          <OwnerCommandModal />
+          <FlightControlsHud />
         </>
       )}
 

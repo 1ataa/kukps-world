@@ -118,18 +118,20 @@ export function isBlockedByChristmasZone(x: number, z: number): boolean {
   return false
 }
 
-function PineTree({ pos, scale, colorIdx, snowCap, tiers }: PineDef) {
+function PineTree({ pos, scale, colorIdx, snowCap, tiers, collide }: PineDef) {
   const mat = PINE_GREEN_MATS[colorIdx % PINE_GREEN_MATS.length]
+  // Outer decorative backdrop trees skip shadow map rendering to save mobile GPU fill-rate
+  const casts = collide
   return (
     <group position={pos} scale={scale}>
-      <mesh geometry={PINE_TRUNK_GEO} material={PINE_TRUNK_MAT} position={[0, 0.7, 0]} castShadow receiveShadow />
-      <mesh geometry={PINE_CONE_1_GEO} material={mat} position={[0, 1.8, 0]} castShadow receiveShadow />
-      <mesh geometry={PINE_CONE_2_GEO} material={mat} position={[0, 2.95, 0]} castShadow receiveShadow />
+      <mesh geometry={PINE_TRUNK_GEO} material={PINE_TRUNK_MAT} position={[0, 0.7, 0]} castShadow={casts} receiveShadow />
+      <mesh geometry={PINE_CONE_1_GEO} material={mat} position={[0, 1.8, 0]} castShadow={casts} receiveShadow />
+      <mesh geometry={PINE_CONE_2_GEO} material={mat} position={[0, 2.95, 0]} castShadow={casts} receiveShadow />
       <mesh
         geometry={PINE_CONE_3_GEO}
         material={tiers === 3 && snowCap ? PINE_SNOW_MAT : mat}
         position={[0, 3.95, 0]}
-        castShadow
+        castShadow={casts}
         receiveShadow
       />
       {tiers === 4 && (
@@ -137,7 +139,7 @@ function PineTree({ pos, scale, colorIdx, snowCap, tiers }: PineDef) {
           geometry={PINE_CONE_4_GEO}
           material={snowCap ? PINE_SNOW_MAT : mat}
           position={[0, 4.82, 0]}
-          castShadow
+          castShadow={casts}
         />
       )}
     </group>
@@ -145,9 +147,13 @@ function PineTree({ pos, scale, colorIdx, snowCap, tiers }: PineDef) {
 }
 
 function GrandChristmasTree() {
+  const { timeOfDay } = useAppSettings()
+  const isLit = timeOfDay !== 'day'
   const fairyMeshRef = useRef<THREE.InstancedMesh>(null)
+  const baubleMeshRef = useRef<THREE.InstancedMesh>(null)
   const starRef = useRef<THREE.Group>(null)
   const haloRef = useRef<THREE.Mesh>(null)
+  const fairyLastUpdateRef = useRef(0)
 
   const tiers = useMemo(
     () => [
@@ -179,6 +185,13 @@ function GrandChristmasTree() {
     }
     return { goldGarlandGeo: makeSpiral(0), redGarlandGeo: makeSpiral(Math.PI) }
   }, [])
+
+  useEffect(() => {
+    return () => {
+      goldGarlandGeo.dispose()
+      redGarlandGeo.dispose()
+    }
+  }, [goldGarlandGeo, redGarlandGeo])
 
   // ~34 metallic baubles spread evenly across all tiers
   const baubles = useMemo(() => {
@@ -222,6 +235,22 @@ function GrandChristmasTree() {
   const tmpColor = useMemo(() => new THREE.Color(), [])
 
   useEffect(() => {
+    const mesh = baubleMeshRef.current
+    if (!mesh) return
+    baubles.forEach((b, i) => {
+      dummy.position.set(b.pos[0], b.pos[1], b.pos[2])
+      dummy.rotation.set(0, 0, 0)
+      dummy.scale.setScalar(b.r)
+      dummy.updateMatrix()
+      mesh.setMatrixAt(i, dummy.matrix)
+      tmpColor.set(b.color)
+      mesh.setColorAt(i, tmpColor)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+  }, [baubles, dummy, tmpColor])
+
+  useEffect(() => {
     const mesh = fairyMeshRef.current
     if (!mesh) return
     fairyLights.forEach((f, i) => {
@@ -238,7 +267,8 @@ function GrandChristmasTree() {
   useFrame((state) => {
     const t = state.clock.elapsedTime
     const mesh = fairyMeshRef.current
-    if (mesh) {
+    if (mesh && t - fairyLastUpdateRef.current >= 0.05) {
+      fairyLastUpdateRef.current = t
       fairyLights.forEach((f, i) => {
         const twinkle = 0.58 + 0.42 * Math.sin(t * 3.1 + f.phase)
         tmpColor.copy(f.baseColor).multiplyScalar(twinkle * 1.45)
@@ -276,15 +306,17 @@ function GrandChristmasTree() {
 
   return (
     <group position={TREE_POS}>
-      {/* Single soft warm light near tree (no shadow map) */}
-      <pointLight
-        position={[0, 3.6, 1.4]}
-        color="#fde68a"
-        intensity={1.35}
-        distance={8.5}
-        decay={2}
-        castShadow={false}
-      />
+      {/* Single soft warm light near tree (sunset/night only, no shadow map) */}
+      {isLit && (
+        <pointLight
+          position={[0, 3.6, 1.4]}
+          color="#fde68a"
+          intensity={1.35}
+          distance={8.5}
+          decay={2}
+          castShadow={false}
+        />
+      )}
 
       {/* Red & gold tree skirt */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} receiveShadow>
@@ -324,13 +356,11 @@ function GrandChristmasTree() {
         <meshStandardMaterial color="#dc2626" roughness={0.38} metalness={0.45} />
       </mesh>
 
-      {/* Metallic baubles */}
-      {baubles.map((b, i) => (
-        <mesh key={i} position={b.pos}>
-          <sphereGeometry args={[b.r, 8, 8]} />
-          <meshStandardMaterial color={b.color} roughness={0.22} metalness={0.75} />
-        </mesh>
-      ))}
+      {/* Metallic baubles (single InstancedMesh) */}
+      <instancedMesh ref={baubleMeshRef} args={[undefined, undefined, baubles.length]}>
+        <sphereGeometry args={[1, 8, 8]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.22} metalness={0.75} />
+      </instancedMesh>
 
       {/* Twinkling fairy lights (single InstancedMesh) */}
       <instancedMesh ref={fairyMeshRef} args={[undefined, undefined, fairyLights.length]}>
@@ -410,6 +440,12 @@ function CozyCabin() {
     shape.closePath()
     return new THREE.ExtrudeGeometry(shape, { depth: 4.02, bevelEnabled: false })
   }, [])
+
+  useEffect(() => {
+    return () => {
+      gableGeo.dispose()
+    }
+  }, [gableGeo])
 
   useFrame((state) => {
     const t = state.clock.elapsedTime
@@ -659,7 +695,8 @@ function CozyCabin() {
 }
 
 function CampfireAndLogs() {
-  const { isPhotoMode } = useAppSettings()
+  const { isPhotoMode, timeOfDay } = useAppSettings()
+  const isLit = timeOfDay !== 'day'
   const isOccupied = useLocalOccupied()
   const flame1Ref = useRef<THREE.Mesh>(null)
   const flame2Ref = useRef<THREE.Mesh>(null)
@@ -754,15 +791,17 @@ function CampfireAndLogs() {
     <group>
       {/* Campfire */}
       <group position={CAMPFIRE_POS}>
-        <pointLight
-          ref={lightRef}
-          position={[0, 1.15, 0]}
-          color="#fb923c"
-          intensity={2.2}
-          distance={9.5}
-          decay={2}
-          castShadow={false}
-        />
+        {isLit && (
+          <pointLight
+            ref={lightRef}
+            position={[0, 1.15, 0]}
+            color="#fb923c"
+            intensity={2.2}
+            distance={9.5}
+            decay={2}
+            castShadow={false}
+          />
+        )}
 
         {Array.from({ length: 8 }).map((_, i) => {
           const ang = (i / 8) * Math.PI * 2

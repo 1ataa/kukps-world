@@ -24,6 +24,7 @@ import {
 import { isFishItemId } from '../hooks/useGameEconomy'
 import AvatarMesh from './AvatarMesh'
 import PlayerNameSprite from './PlayerNameSprite'
+import { getSyncedCarouselPose, getSyncedSwingPose } from './ParkAttractions'
 import { useAppSettings } from '../hooks/useAppSettings'
 
 const CHAT_VISIBLE_MS = 5000
@@ -52,6 +53,9 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
   const [fishing, setFishing] = useState(
     () => Boolean(remotePlayersMap.get(identity)?.isFishing),
   )
+  const [rodColor, setRodColor] = useState<string | undefined>(
+    () => remotePlayersMap.get(identity)?.rodColor,
+  )
   const [heldItemId, setHeldItemId] = useState<string | null>(
     () => remotePlayersMap.get(identity)?.heldItemId ?? null,
   )
@@ -62,7 +66,6 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     () => Boolean(remotePlayersMap.get(identity)?.isOwner),
   )
   const [isShowingOff, setIsShowingOff] = useState(false)
-  const showOffActiveRef = useRef(false)
   const [bubbleText, setBubbleText] = useState<string>('')
   const [withinLabelRange, setWithinLabelRange] = useState<boolean>(true)
   const [remoteEmote, setRemoteEmote] = useState<PlayerEmote>(
@@ -100,6 +103,20 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       setIsOwner((prev) => (prev === nextOwner ? prev : nextOwner))
       const nextScale = data.heldItemScale
       setHeldItemScale((prev) => (prev === nextScale ? prev : nextScale))
+      const nextRodColor = data.rodColor
+      setRodColor((prev) => (prev === nextRodColor ? prev : nextRodColor))
+      const nextHoldingRod = Boolean(data.isHoldingRod)
+      setHoldingRod((prev) => (prev === nextHoldingRod ? prev : nextHoldingRod))
+      const nextFishing = Boolean(data.isFishing)
+      setFishing((prev) => (prev === nextFishing ? prev : nextFishing))
+      const nextHeld = data.heldItemId ?? null
+      setHeldItemId((prev) => (prev === nextHeld ? prev : nextHeld))
+      const holdingTwoHand =
+        !nextHoldingRod && (isFishItemId(nextHeld) || isSecretItemId(nextHeld))
+      const showingOffNow =
+        holdingTwoHand &&
+        Boolean(data.showOffAt && Date.now() - data.showOffAt < SHOW_OFF_DURATION_MS)
+      setIsShowingOff((prev) => (prev === showingOffNow ? prev : showingOffNow))
     }
     checkDist()
     const id = window.setInterval(checkDist, 180)
@@ -115,6 +132,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       setAvatar(data.avatar ?? { ...DEFAULT_AVATAR })
       setHoldingRod(Boolean(data.isHoldingRod))
       setFishing(Boolean(data.isFishing))
+      setRodColor(data.rodColor)
       setHeldItemId(data.heldItemId ?? null)
       if (data.chatText && Date.now() - data.chatTimestamp < CHAT_VISIBLE_MS) {
         setBubbleText(data.chatText)
@@ -137,15 +155,37 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
     const isMyHeldLeader =
       localPlayerState.holdingRole === 'follower' &&
       localPlayerState.holdingWithId === identity
+    const isSeatedOrRiding = Boolean(
+      data.currentSeatId || data.ridingId || data.emote === 'sit',
+    )
 
     let effectiveSpeed = 0
-    let effectiveMoving = data.isMoving
+    let effectiveMoving = !isSeatedOrRiding && data.isMoving
 
-    if (isMyHeldLeader) {
+    // Lock remote riders directly onto this client's synchronized carousel horse or swing seat
+    // so there is zero angular offset/lag between peers and riders never appear standing/walking.
+    const carouselMatch = data.ridingId?.match(/^carousel-(\d)$/)
+    const swingMatch = data.ridingId?.match(/^swing-(\d)$/)
+
+    if (carouselMatch) {
+      const idx = Number(carouselMatch[1])
+      const pose = getSyncedCarouselPose(idx)
+      group.position.set(pose.x, pose.y, pose.z)
+      group.rotation.y = pose.rotY
+      effectiveSpeed = 0
+      effectiveMoving = false
+    } else if (swingMatch) {
+      const idx = Number(swingMatch[1])
+      const pose = getSyncedSwingPose(idx)
+      group.position.set(pose.x, pose.y, pose.z)
+      group.rotation.y = pose.rotY
+      effectiveSpeed = 0
+      effectiveMoving = false
+    } else if (isMyHeldLeader) {
       // Skip transform updates here — PlayerCharacter's single useFrame owns Leader + Follower + Camera
       // in one deterministic order to eliminate 1-frame phase jitter.
       effectiveSpeed = heldLeaderPoseRef.id === identity ? heldLeaderPoseRef.speed : 0
-      effectiveMoving = effectiveSpeed > 0.2 || data.isMoving
+      effectiveMoving = !isSeatedOrRiding && (effectiveSpeed > 0.2 || data.isMoving)
     } else if (data.holdingRole === 'follower' && data.holdingWithId) {
       // Deterministic lead-follow kinematics on Leader's screen & 3rd-player screens
       const myId = getLocalIdentity()
@@ -175,7 +215,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
           group.rotation.y += deltaYaw * (1 - Math.exp(-10 * dt))
         }
         effectiveSpeed = leader.speed
-        effectiveMoving = effectiveSpeed > 0.2
+        effectiveMoving = !isSeatedOrRiding && effectiveSpeed > 0.2
       } else {
         const posAlpha = 1 - Math.exp(-9 * dt)
         targetPos.set(data.x, data.y, data.z)
@@ -206,7 +246,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       }
 
       effectiveSpeed = dt > 0 ? Math.hypot(group.position.x - prevX, group.position.z - prevZ) / dt : 0
-      effectiveMoving = data.isMoving || effectiveSpeed > 0.3
+      effectiveMoving = !isSeatedOrRiding && (data.isMoving || effectiveSpeed > 0.3)
     }
 
     if (!isMyHeldLeader) {
@@ -219,7 +259,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       })
     }
 
-    const emote = data.emote
+    const emote: PlayerEmote = isSeatedOrRiding ? 'sit' : data.emote
     if (effectiveMoving) {
       const walkRate = effectiveSpeed > 0.2 ? Math.min(14, Math.max(6.5, effectiveSpeed * 1.55)) : 9.5
       walkPhaseRef.current += dt * walkRate
@@ -299,6 +339,17 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       rightArmZ = -0.28
     }
 
+    if (data.isFlying) {
+      bob = Math.sin(state.clock.elapsedTime * 3.4) * 0.1
+      bodyRotX = effectiveMoving ? 0.18 : 0.04
+      leftLegX = 0.22
+      rightLegX = 0.34
+      leftArmX = -0.15
+      rightArmX = -0.15
+      leftArmZ = -0.45 + Math.sin(state.clock.elapsedTime * 3.4) * 0.08
+      rightArmZ = 0.45 - Math.sin(state.clock.elapsedTime * 3.4) * 0.08
+    }
+
     if (data.holdingWithId) {
       const holdBob = Math.sin(state.clock.elapsedTime * 5) * 0.06
       if (data.holdingRole === 'leader') {
@@ -310,19 +361,11 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
       }
     }
 
-    if (data.isFishing !== fishing) setFishing(Boolean(data.isFishing))
-    if (data.isHoldingRod !== holdingRod) setHoldingRod(Boolean(data.isHoldingRod))
-    if ((data.heldItemId ?? null) !== heldItemId) setHeldItemId(data.heldItemId ?? null)
-
     const holdingTwoHandNow =
       !data.isHoldingRod && (isFishItemId(data.heldItemId) || isSecretItemId(data.heldItemId))
     const showingOffNow =
       holdingTwoHandNow &&
       Boolean(data.showOffAt && Date.now() - data.showOffAt < SHOW_OFF_DURATION_MS)
-    if (showingOffNow !== showOffActiveRef.current) {
-      showOffActiveRef.current = showingOffNow
-      setIsShowingOff(showingOffNow)
-    }
 
     if (showingOffNow) {
       leftArmX = -2.85
@@ -386,6 +429,7 @@ function RemotePlayerAvatar({ identity }: { identity: string }) {
         rightArmRef={rightArmRef}
         isHoldingRod={holdingRod}
         isFishing={fishing}
+        rodColor={rodColor}
         heldItemId={heldItemId}
         heldItemScale={heldItemScale}
         isShowingOff={isShowingOff}

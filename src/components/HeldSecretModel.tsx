@@ -89,6 +89,163 @@ const PHIRUN_PATINA_MAT = new THREE.MeshStandardMaterial({ color: '#469973', rou
 const PHIRUN_HEAD_MAT = new THREE.MeshStandardMaterial({ color: '#4ba179', roughness: 0.42, metalness: 0.22, flatShading: true })
 const PHIRUN_CRYSTAL_MAT = new THREE.MeshStandardMaterial({ color: '#7bd5e8', roughness: 0.2, metalness: 0.2, flatShading: true })
 
+// Doraemon shared low-poly geometries & materials (bright blue, white face/belly/hands/feet, red collar/nose/tail, yellow bell, 6 whiskers)
+const DORA_HEAD_GEO = new THREE.SphereGeometry(0.56, 12, 10)
+const DORA_FACE_GEO = new THREE.SphereGeometry(0.49, 12, 10)
+const DORA_BODY_GEO = new THREE.SphereGeometry(0.48, 12, 10)
+const DORA_BELLY_GEO = new THREE.SphereGeometry(0.39, 10, 8)
+const DORA_POCKET_GEO = new THREE.CylinderGeometry(0.24, 0.24, 0.04, 10, 1, false, 0, Math.PI)
+const DORA_COLLAR_GEO = new THREE.TorusGeometry(0.34, 0.055, 6, 14)
+const DORA_BELL_GEO = new THREE.SphereGeometry(0.105, 8, 8)
+const DORA_BELL_BAND_GEO = new THREE.TorusGeometry(0.102, 0.016, 5, 10)
+const DORA_EYE_WHITE_GEO = new THREE.SphereGeometry(0.135, 8, 8)
+const DORA_PUPIL_GEO = new THREE.SphereGeometry(0.052, 6, 6)
+const DORA_SHINE_GEO = new THREE.SphereGeometry(0.022, 5, 5)
+const DORA_NOSE_GEO = new THREE.SphereGeometry(0.088, 8, 8)
+const DORA_WHISKER_GEO = new THREE.BoxGeometry(0.3, 0.018, 0.018)
+const DORA_MOUTH_LINE_GEO = new THREE.BoxGeometry(0.02, 0.22, 0.02)
+const DORA_MOUTH_SMILE_GEO = new THREE.BoxGeometry(0.28, 0.06, 0.04)
+const DORA_ARM_GEO = new THREE.CylinderGeometry(0.11, 0.12, 0.38, 7)
+const DORA_PAW_GEO = new THREE.SphereGeometry(0.135, 8, 8)
+const DORA_FOOT_GEO = new THREE.SphereGeometry(0.17, 8, 8)
+const DORA_TAIL_GEO = new THREE.SphereGeometry(0.085, 7, 7)
+
+const DORA_BLUE_MAT = new THREE.MeshStandardMaterial({ color: '#0096dc', roughness: 0.62, flatShading: true })
+const DORA_WHITE_MAT = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, flatShading: true })
+const DORA_POCKET_MAT = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.75, flatShading: true })
+const DORA_RED_MAT = new THREE.MeshStandardMaterial({ color: '#e11d48', roughness: 0.5, flatShading: true })
+const DORA_BELL_MAT = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.35, metalness: 0.45, flatShading: true })
+const DORA_DARK_MAT = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.4 })
+
+// Chiikawa shared low-poly geometries & materials (snow-white chibi mochi body, round ears, pink blush, pink bear pochette)
+const CHII_HEAD_GEO = new THREE.SphereGeometry(0.54, 12, 10)
+const CHII_BODY_GEO = new THREE.SphereGeometry(0.45, 12, 10)
+const CHII_EAR_GEO = new THREE.SphereGeometry(0.145, 8, 8)
+const CHII_ARM_GEO = new THREE.SphereGeometry(0.12, 7, 7)
+const CHII_FOOT_GEO = new THREE.SphereGeometry(0.13, 7, 7)
+const CHII_TAIL_GEO = new THREE.SphereGeometry(0.11, 7, 7)
+const CHII_EYE_GEO = new THREE.SphereGeometry(0.056, 7, 7)
+const CHII_SHINE_GEO = new THREE.SphereGeometry(0.02, 5, 5)
+const CHII_CHEEK_GEO = new THREE.SphereGeometry(0.085, 7, 7)
+const CHII_MUZZLE_GEO = new THREE.BoxGeometry(0.075, 0.022, 0.025)
+const CHII_BAG_GEO = new THREE.SphereGeometry(0.155, 8, 8)
+const CHII_BAG_EAR_GEO = new THREE.SphereGeometry(0.052, 6, 6)
+const CHII_STRAP_GEO = new THREE.TorusGeometry(0.42, 0.024, 5, 16)
+
+const CHII_WHITE_MAT = new THREE.MeshStandardMaterial({ color: '#fffdf9', roughness: 0.85, flatShading: true })
+const CHII_EYE_MAT = new THREE.MeshStandardMaterial({ color: '#261a16', roughness: 0.35 })
+const CHII_BLUSH_MAT = new THREE.MeshStandardMaterial({ color: '#fda4af', roughness: 0.88 })
+const CHII_BAG_MAT = new THREE.MeshStandardMaterial({ color: '#f9a8d4', roughness: 0.78, flatShading: true })
+const CHII_BAG_ACCENT_MAT = new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.72 })
+
+function HeldDoraemonVisual() {
+  return (
+    <group>
+      {/* White oval feet */}
+      <mesh geometry={DORA_FOOT_GEO} material={DORA_WHITE_MAT} position={[-0.22, 0.12, 0.05]} scale={[0.95, 0.65, 1.3]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={DORA_FOOT_GEO} material={DORA_WHITE_MAT} position={[0.22, 0.12, 0.05]} scale={[0.95, 0.65, 1.3]} raycast={NOOP_RAYCAST} castShadow />
+
+      {/* Plump blue body + white belly + 4D pocket */}
+      <mesh geometry={DORA_BODY_GEO} material={DORA_BLUE_MAT} position={[0, 0.54, 0]} scale={[1.02, 1.04, 0.96]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={DORA_BELLY_GEO} material={DORA_WHITE_MAT} position={[0, 0.52, 0.14]} scale={[0.96, 0.94, 0.88]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={DORA_POCKET_GEO} material={DORA_POCKET_MAT} position={[0, 0.45, 0.48]} rotation={[Math.PI / 2, 0, Math.PI]} raycast={NOOP_RAYCAST} />
+
+      {/* Red spherical tail */}
+      <mesh geometry={DORA_TAIL_GEO} material={DORA_RED_MAT} position={[0, 0.36, -0.49]} raycast={NOOP_RAYCAST} />
+
+      {/* Stubby blue arms + white sphere hands */}
+      <group position={[-0.48, 0.68, 0.04]} rotation={[0.15, 0, 0.75]}>
+        <mesh geometry={DORA_ARM_GEO} material={DORA_BLUE_MAT} raycast={NOOP_RAYCAST} castShadow />
+        <mesh geometry={DORA_PAW_GEO} material={DORA_WHITE_MAT} position={[0, -0.22, 0]} raycast={NOOP_RAYCAST} />
+      </group>
+      <group position={[0.48, 0.68, 0.04]} rotation={[0.15, 0, -0.75]}>
+        <mesh geometry={DORA_ARM_GEO} material={DORA_BLUE_MAT} raycast={NOOP_RAYCAST} castShadow />
+        <mesh geometry={DORA_PAW_GEO} material={DORA_WHITE_MAT} position={[0, -0.22, 0]} raycast={NOOP_RAYCAST} />
+      </group>
+
+      {/* Red collar + yellow bell */}
+      <mesh geometry={DORA_COLLAR_GEO} material={DORA_RED_MAT} position={[0, 0.93, 0.02]} rotation={[Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={DORA_BELL_GEO} material={DORA_BELL_MAT} position={[0, 0.88, 0.39]} raycast={NOOP_RAYCAST} />
+      <mesh geometry={DORA_BELL_BAND_GEO} material={DORA_DARK_MAT} position={[0, 0.88, 0.39]} rotation={[Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} />
+
+      {/* Round blue head + white face patch */}
+      <group position={[0, 1.38, 0]}>
+        <mesh geometry={DORA_HEAD_GEO} material={DORA_BLUE_MAT} scale={[1.05, 1.0, 1.0]} raycast={NOOP_RAYCAST} castShadow />
+        <mesh geometry={DORA_FACE_GEO} material={DORA_WHITE_MAT} position={[0, -0.05, 0.12]} scale={[1.02, 0.94, 0.92]} raycast={NOOP_RAYCAST} />
+
+        {/* Big oval eyes */}
+        <mesh geometry={DORA_EYE_WHITE_GEO} material={DORA_WHITE_MAT} position={[-0.12, 0.19, 0.48]} scale={[0.88, 1.18, 0.65]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_EYE_WHITE_GEO} material={DORA_WHITE_MAT} position={[0.12, 0.19, 0.48]} scale={[0.88, 1.18, 0.65]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_PUPIL_GEO} material={DORA_DARK_MAT} position={[-0.08, 0.19, 0.56]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_PUPIL_GEO} material={DORA_DARK_MAT} position={[0.08, 0.19, 0.56]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_SHINE_GEO} material={DORA_WHITE_MAT} position={[-0.06, 0.21, 0.6]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_SHINE_GEO} material={DORA_WHITE_MAT} position={[0.1, 0.21, 0.6]} raycast={NOOP_RAYCAST} />
+
+        {/* Red nose + mouth line + happy smile */}
+        <mesh geometry={DORA_NOSE_GEO} material={DORA_RED_MAT} position={[0, 0.04, 0.58]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_MOUTH_LINE_GEO} material={DORA_DARK_MAT} position={[0, -0.09, 0.56]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_MOUTH_SMILE_GEO} material={DORA_RED_MAT} position={[0, -0.2, 0.54]} raycast={NOOP_RAYCAST} />
+
+        {/* 6 black whiskers (3 per side) */}
+        <mesh geometry={DORA_WHISKER_GEO} material={DORA_DARK_MAT} position={[-0.31, 0.02, 0.5]} rotation={[0, 0.25, -0.18]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_WHISKER_GEO} material={DORA_DARK_MAT} position={[-0.32, -0.06, 0.5]} rotation={[0, 0.25, 0]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_WHISKER_GEO} material={DORA_DARK_MAT} position={[-0.31, -0.14, 0.5]} rotation={[0, 0.25, 0.18]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_WHISKER_GEO} material={DORA_DARK_MAT} position={[0.31, 0.02, 0.5]} rotation={[0, -0.25, 0.18]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_WHISKER_GEO} material={DORA_DARK_MAT} position={[0.32, -0.06, 0.5]} rotation={[0, -0.25, 0]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={DORA_WHISKER_GEO} material={DORA_DARK_MAT} position={[0.31, -0.14, 0.5]} rotation={[0, -0.25, -0.18]} raycast={NOOP_RAYCAST} />
+      </group>
+    </group>
+  )
+}
+
+function HeldChiikawaVisual() {
+  return (
+    <group>
+      {/* Short stubby feet */}
+      <mesh geometry={CHII_FOOT_GEO} material={CHII_WHITE_MAT} position={[-0.17, 0.12, 0.02]} scale={[0.9, 1.0, 1.15]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={CHII_FOOT_GEO} material={CHII_WHITE_MAT} position={[0.17, 0.12, 0.02]} scale={[0.9, 1.0, 1.15]} raycast={NOOP_RAYCAST} castShadow />
+
+      {/* Plump mochi lower body + tiny round tail */}
+      <mesh geometry={CHII_BODY_GEO} material={CHII_WHITE_MAT} position={[0, 0.52, 0]} scale={[1.04, 1.02, 0.96]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={CHII_TAIL_GEO} material={CHII_WHITE_MAT} position={[0, 0.36, -0.44]} raycast={NOOP_RAYCAST} />
+
+      {/* Stubby little arms */}
+      <mesh geometry={CHII_ARM_GEO} material={CHII_WHITE_MAT} position={[-0.45, 0.56, 0.06]} scale={[1.1, 0.85, 0.9]} raycast={NOOP_RAYCAST} castShadow />
+      <mesh geometry={CHII_ARM_GEO} material={CHII_WHITE_MAT} position={[0.45, 0.56, 0.06]} scale={[1.1, 0.85, 0.9]} raycast={NOOP_RAYCAST} castShadow />
+
+      {/* Iconic pink bear pochette + diagonal strap */}
+      <mesh geometry={CHII_STRAP_GEO} material={CHII_BAG_ACCENT_MAT} position={[0, 0.56, 0.02]} rotation={[0.15, 0.35, 0.65]} raycast={NOOP_RAYCAST} />
+      <group position={[0.31, 0.42, 0.34]} rotation={[0, 0.45, -0.1]}>
+        <mesh geometry={CHII_BAG_GEO} material={CHII_BAG_MAT} scale={[1.05, 0.95, 0.62]} raycast={NOOP_RAYCAST} castShadow />
+        <mesh geometry={CHII_BAG_EAR_GEO} material={CHII_BAG_MAT} position={[-0.1, 0.13, 0]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={CHII_BAG_EAR_GEO} material={CHII_BAG_MAT} position={[0.1, 0.13, 0]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={CHII_SHINE_GEO} material={CHII_WHITE_MAT} position={[0, -0.01, 0.095]} scale={[2.2, 1.5, 0.8]} raycast={NOOP_RAYCAST} />
+      </group>
+
+      {/* Big round chibi head + two small round ears */}
+      <group position={[0, 1.06, 0]}>
+        <mesh geometry={CHII_HEAD_GEO} material={CHII_WHITE_MAT} scale={[1.08, 0.95, 0.98]} raycast={NOOP_RAYCAST} castShadow />
+        <mesh geometry={CHII_EAR_GEO} material={CHII_WHITE_MAT} position={[-0.36, 0.42, -0.02]} scale={[1.0, 1.05, 0.78]} raycast={NOOP_RAYCAST} castShadow />
+        <mesh geometry={CHII_EAR_GEO} material={CHII_WHITE_MAT} position={[0.36, 0.42, -0.02]} scale={[1.0, 1.05, 0.78]} raycast={NOOP_RAYCAST} castShadow />
+
+        {/* Beady dark eyes + tiny white sparkle */}
+        <mesh geometry={CHII_EYE_GEO} material={CHII_EYE_MAT} position={[-0.19, 0.06, 0.49]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={CHII_EYE_GEO} material={CHII_EYE_MAT} position={[0.19, 0.06, 0.49]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={CHII_SHINE_GEO} material={CHII_WHITE_MAT} position={[-0.17, 0.085, 0.535]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={CHII_SHINE_GEO} material={CHII_WHITE_MAT} position={[0.21, 0.085, 0.535]} raycast={NOOP_RAYCAST} />
+
+        {/* Pastel pink oval blush cheeks */}
+        <mesh geometry={CHII_CHEEK_GEO} material={CHII_BLUSH_MAT} position={[-0.31, -0.06, 0.44]} scale={[1.2, 0.78, 0.45]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={CHII_CHEEK_GEO} material={CHII_BLUSH_MAT} position={[0.31, -0.06, 0.44]} scale={[1.2, 0.78, 0.45]} raycast={NOOP_RAYCAST} />
+
+        {/* Cute small 'w' mouth */}
+        <mesh geometry={CHII_MUZZLE_GEO} material={CHII_EYE_MAT} position={[-0.036, -0.04, 0.515]} rotation={[0, 0, -0.32]} raycast={NOOP_RAYCAST} />
+        <mesh geometry={CHII_MUZZLE_GEO} material={CHII_EYE_MAT} position={[0.036, -0.04, 0.515]} rotation={[0, 0, 0.32]} raycast={NOOP_RAYCAST} />
+      </group>
+    </group>
+  )
+}
+
 function HeldPhraPhirunVisual() {
   return (
     <group>
@@ -265,6 +422,14 @@ export default function HeldSecretModel({
     basePos = [0, 0.78, 0.56]
     showPos = [0, 2.18, 0.22]
     baseScale = 0.34
+  } else if (itemId === 'secret_doraemon') {
+    basePos = [0, 0.84, 0.58]
+    showPos = [0, 2.24, 0.22]
+    baseScale = 0.44
+  } else if (itemId === 'secret_chiikawa') {
+    basePos = [0, 0.86, 0.58]
+    showPos = [0, 2.26, 0.22]
+    baseScale = 0.46
   } else {
     // Unknown secret_* id: safely render nothing (backward-compatible)
     return null
@@ -278,6 +443,8 @@ export default function HeldSecretModel({
         {itemId === 'secret_snowman' && <HeldSnowmanVisual />}
         {itemId === 'secret_xmas_tree' && <HeldXmasTreeVisual />}
         {itemId === 'secret_phra_phirun' && <HeldPhraPhirunVisual />}
+        {itemId === 'secret_doraemon' && <HeldDoraemonVisual />}
+        {itemId === 'secret_chiikawa' && <HeldChiikawaVisual />}
       </group>
     </group>
   )

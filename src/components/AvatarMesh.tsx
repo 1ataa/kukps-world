@@ -1,8 +1,8 @@
-import { useRef, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { DEFAULT_AVATAR, isSecretItemId, type AvatarConfig } from '../hooks/usePlayerSync'
-import { isFishItemId } from '../hooks/useGameEconomy'
+import { DEFAULT_ROD_COLOR, isFishItemId, sanitizeRodColor } from '../hooks/useGameEconomy'
 import HeldFishModel from './HeldFishModel'
 import HeldSecretModel from './HeldSecretModel'
 
@@ -11,6 +11,8 @@ const HEART_GEO = new THREE.OctahedronGeometry(0.08, 0)
 const HEART_MAT_PINK = new THREE.MeshBasicMaterial({ color: '#f9a8d4', transparent: true, opacity: 0.85 })
 const HEART_MAT_ROSE = new THREE.MeshBasicMaterial({ color: '#fda4af', transparent: true, opacity: 0.85 })
 const HEART_MAT_LAV = new THREE.MeshBasicMaterial({ color: '#f0abfc', transparent: true, opacity: 0.82 })
+// Shared fishing rod shaft geometry reused across all avatars
+const ROD_SHAFT_GEO = new THREE.CylinderGeometry(0.012, 0.028, 1.48, 5)
 
 function PastelFloatingHearts({
   anchor = [0, 1.45, 0.35] as [number, number, number],
@@ -55,6 +57,7 @@ interface AvatarMeshProps {
   rightArmRef: RefObject<THREE.Group | null>
   isHoldingRod?: boolean
   isFishing?: boolean
+  rodColor?: string
   heldItemId?: string | null
   heldItemScale?: number
   isShowingOff?: boolean
@@ -185,12 +188,28 @@ export default function AvatarMesh({
   rightArmRef,
   isHoldingRod = false,
   isFishing = false,
+  rodColor,
   heldItemId = null,
   heldItemScale,
   isShowingOff = false,
   showHearts = false,
   heartAnchor,
 }: AvatarMeshProps) {
+  const resolvedRodColor = sanitizeRodColor(rodColor ?? DEFAULT_ROD_COLOR)
+  const rodShaftMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: resolvedRodColor,
+        roughness: 0.7,
+        flatShading: true,
+      }),
+    [resolvedRodColor],
+  )
+  useEffect(() => {
+    return () => {
+      rodShaftMat.dispose()
+    }
+  }, [rodShaftMat])
   const isHoldingFish = !isHoldingRod && isFishItemId(heldItemId)
   const isHoldingSecret = !isHoldingRod && isSecretItemId(heldItemId)
   const isHoldingGift = !isHoldingRod && Boolean(heldItemId) && !isHoldingFish && !isHoldingSecret
@@ -418,10 +437,12 @@ export default function AvatarMesh({
               <meshStandardMaterial color="#d1d5db" roughness={0.4} metalness={0.45} />
             </mesh>
             {/* Rod shaft */}
-            <mesh position={[0, 0.92, 0.02]} castShadow>
-              <cylinderGeometry args={[0.012, 0.028, 1.48, 5]} />
-              <meshStandardMaterial color="#059669" roughness={0.7} flatShading />
-            </mesh>
+            <mesh
+              position={[0, 0.92, 0.02]}
+              geometry={ROD_SHAFT_GEO}
+              material={rodShaftMat}
+              castShadow
+            />
             {/* Rod tip accent */}
             <mesh position={[0, 1.66, 0.02]}>
               <sphereGeometry args={[0.026, 6, 6]} />
