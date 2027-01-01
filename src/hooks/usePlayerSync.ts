@@ -1903,7 +1903,8 @@ export function usePlayerSync() {
           Partial<Omit<HandHoldRequestPacket, 'type'>> &
           Partial<Omit<HandHoldAcceptPacket, 'type'>> &
           Partial<Omit<HandHoldRejectPacket, 'type'>> &
-          Partial<Omit<HandHoldStopPacket, 'type'>> & { type?: string }
+          Partial<Omit<HandHoldStopPacket, 'type'>> &
+          Partial<Omit<FlightGrantPacket, 'type'>> & { type?: string }
 
         const myIdNow = room.localParticipant.identity
 

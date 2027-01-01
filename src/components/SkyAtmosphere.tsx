@@ -175,6 +175,7 @@ function NightStars({ visible }: { visible: boolean }) {
 
   useFrame((state) => {
     if (pointsRef.current) {
+      pointsRef.current.rotation.y = state.clock.elapsedTime * 0.008
     }
   })
 
